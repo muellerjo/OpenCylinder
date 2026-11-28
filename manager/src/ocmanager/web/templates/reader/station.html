@@ -175,6 +175,10 @@
         <div><label>repeat</label><input type="password" name="pin2" inputmode="numeric" autocomplete="off" required minlength="6" class="w-num"></div>
         <button class="secondary">🔒 Protect this card with a PIN</button>
       </form>
+      {% if not card.random_uid %}
+      <h4>Privacy: hide the card's UID <span class="badge warn">cannot be undone</span></h4>
+      <p class="small">With <b>random UID</b> the card answers every reader with a new random number, so nobody can recognise or track it by its UID. <b>Protect the card with a PIN first</b> (above), then this option appears here. Why: random UID only hides the UID on first contact — anyone who knows a key of the card can still ask it for the real UID. On an open card that key is the public factory key, so the card would stay trackable for anyone with a reader, while the irreversible downsides remain.</p>
+      {% endif %}
       {% elif card.protection == "pin" %}
       <h4>With the holder's PIN</h4>
       <form hx-post="{{ base }}/pin/change" hx-target="#station" data-busy="Changing the PIN — keep the card on the reader" class="row">

@@ -187,3 +187,11 @@ def test_new_site_form_suggests_random_aids(admin, hospital):
     html = admin.get("/t/hospital/sites").text
     aids = re.findall(r'name="(?:admin_)?aid" required pattern="\[0-9A-Fa-f\]\{6\}" class="w-num mono" value="([0-9A-F]{6})"', html)
     assert len(aids) == 2 and aids[0] != aids[1] and not any(a[0] in "F0" for a in aids)
+
+
+def test_privacy_section_is_visible_on_open_cards_too(admin, hospital, card):
+    s = sara(admin, "hospital", hospital)
+    station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID, protect="open")
+    html = station(admin, "hospital", "read")
+    assert "Privacy: hide the card" in html and "Protect the card with a PIN first" in html
+    assert "Switch on random UID</button>" not in html

@@ -15,10 +15,11 @@
 <div class="panel">
   <h2 class="mt0">New site</h2>
   <p class="muted small">Fresh random AES master keys and a new ECDSA P-256 management key are generated and sealed in the vault. They never appear in the UI or the API.</p>
+  <p class="muted small">The application numbers are suggested at random, so your site does not collide with other organisations' sites on <a href="/t/{{ tenant.slug }}/sharing">shared cards</a> — no coordination needed. Keep them unless you have a reason.</p>
   <form method="post" action="/t/{{ tenant.slug }}/sites" class="row">{{ m.csrf_field() }}
     <div><label>Name</label><input name="name" required></div>
-    <div><label>User AID (6 hex)</label><input name="aid" required pattern="[0-9A-Fa-f]{6}" class="w-num mono" placeholder="F51230"></div>
-    <div><label>Admin AID</label><input name="admin_aid" required pattern="[0-9A-Fa-f]{6}" class="w-num mono" placeholder="F51231"></div>
+    <div><label>Application number (AID)</label><input name="aid" required pattern="[0-9A-Fa-f]{6}" class="w-num mono" value="{{ suggest[0] if suggest else '' }}"></div>
+    <div><label>Admin AID</label><input name="admin_aid" required pattern="[0-9A-Fa-f]{6}" class="w-num mono" value="{{ suggest[1] if suggest else '' }}"></div>
     <div><label>Time zone</label><input name="timezone" value="Europe/Berlin"></div>
     <div><label>POSIX TZ rule (for locks)</label><input name="posix_tz" value="CET-1CEST,M3.5.0,M10.5.0/3"></div>
     <button>Create</button>

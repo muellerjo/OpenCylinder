@@ -52,4 +52,35 @@ def test_activity_hides_card_reads(app, admin, hospital):
     for _ in range(10):
         admin.api("POST", "/t/hospital/reader/inspect")
     html = admin.get("/t/hospital").text
-    assert "card.inspect" not in html and "site.import" in html
+    assert "read card" not in html and "imported the site from site.json" in html
+
+
+def test_activity_reads_like_sentences(app, admin, hospital):
+    from fakecard import FakeDesfire
+    card = FakeDesfire()
+    app.state.card_reader = card
+    api = f"/t/hospital/sites/{hospital}"
+    H = {"HX-Request": "true", "X-CSRF-Token": admin.token}
+    sara = admin.api("GET", api + "/people", params={"q": "2001"}).json()[0]
+    admin.c.post("/t/hospital/reader/write-user", data={"site": hospital, "person": sara["id"], "uid": card.uid}, headers=H)
+    admin.api("PUT", api + f"/credentials/{sara['credentials'][0]['id']}/status",
+              json={"status": "blacklisted", "note": "lost on the bus"})
+    admin.c.post("/t/hospital/reader/write-admin", data={"site": hospital, "uid": card.uid, "kind": "maintenance",
+                                                          "valid_days": "2", "on_user_card": "1"}, headers=H)
+    admin.c.post("/t/hospital/reader/remove-app", data={"uid": card.uid, "aid": "4F4341"}, headers=H)
+    html = admin.get("/t/hospital").text
+    assert "wrote a user card — Sara Yilmaz — credential 2001, 3 entries onto card 04AABBCCDDEE80" in html
+    assert "blacklisted card 2001 of Sara Yilmaz — lost on the bus" in html
+    assert "wrote a maintenance card — 2 blacklist entries" in html
+    assert "removed application 4F4341 from card 04AABBCCDDEE80" in html
+    assert "prepared a user card" not in html                     # shown once, as "wrote …"
+    audit = admin.get("/t/hospital/audit").text
+    assert "What happened" in audit and "prepared a user card" in audit and "card.written" in audit   # raw in details
+
+
+def test_audit_hides_reads_unless_asked(app, admin, hospital):
+    from fakecard import FakeDesfire
+    app.state.card_reader = FakeDesfire()
+    admin.api("POST", "/t/hospital/reader/inspect")
+    assert "read card" not in admin.get("/t/hospital/audit").text
+    assert "read card 04AABBCCDDEE80" in admin.get("/t/hospital/audit?reads=1").text

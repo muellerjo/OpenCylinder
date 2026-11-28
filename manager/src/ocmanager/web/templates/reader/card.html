@@ -1,6 +1,6 @@
 {# What is on the card — one panel per application, one line per fact. #}
 {% macro yes(ok, good, bad) %}<span class="badge {{ 'ok' if ok else 'bad' }}">{{ good if ok else bad }}</span>{% endmacro %}
-{% macro problems(a) %}{% for p in a.problems %}<div class="flash {{ 'error' if 'BLACKLISTED' in p or 'NOT' in p or 'expired' in p or 'other keys' in p or 'different card' in p else 'warn' }}">{{ p }}</div>{% endfor %}{% endmacro %}
+{% macro problems(a) %}{% for p in a.problems %}<div class="flash {{ 'error' if 'BLACKLISTED' in p or 'NOT' in p or 'NO door' in p or 'expired' in p or 'other keys' in p or 'different card' in p else 'warn' }}">{{ p }}</div>{% endfor %}{% endmacro %}
 {% macro lockline(a, device) %}{% if a.lock %}<a href="/t/{{ tenant.slug }}/s/{{ a.lock.site_id }}/locks/{{ a.lock.id }}">{{ a.lock.label or a.lock.device_id }}</a> <span class="muted small mono">{{ device }}</span> · {{ a.lock.state }}{% if a.lock.door_number %} · door {{ a.lock.door_number }}{% endif %}{% else %}<span class="mono">{{ device }}</span> <span class="muted small">(not in your lock registry)</span>{% endif %}{% endmacro %}
 {% macro bundle_facts(a, tz) %}{% set b = a.bundle %}{% set c = b.checks %}
   <dt>Signature</dt><dd>{% if c.signature is none %}<span class="badge bad">not one of your sites</span>{% else %}{{ yes(c.signature, "valid", "INVALID — locks refuse it") }}{% endif %}</dd>
@@ -37,11 +37,18 @@
 
 {% for a in card.apps %}
 {% set tz = a.site.timezone if a.site else none %}
-<div class="panel">
+{% set ours = a.kind in ("user", "admin") and a.site %}
+<div class="panel app-panel {{ 'ours' if ours else ('system' if a.kind in ('commissioning', 'identify') else 'foreign') }}" id="app-{{ a.aid }}">
   {% if a.kind == "user" %}
     <div class="spread"><h3 class="mt0">User card · {{ a.site.name }} <span class="muted mono small">{{ a.aid }}</span></h3>
       {% if a.problems %}<span class="badge bad">check</span>{% else %}<span class="badge ok">up to date</span>{% endif %}</div>
     {{ problems(a) }}
+    {% if a.blocked_by and ctx.can("cards.issue") %}
+      <div class="row">{% for b in a.blocked_by %}
+        <form hx-post="/t/{{ tenant.slug }}/reader/remove-app" hx-target="#station" data-busy="Removing {{ b }} — keep the card on the reader">
+          <input type="hidden" name="uid" value="{{ card.uid }}"><input type="hidden" name="aid" value="{{ b }}">
+          <button>Remove {{ b }} so the card opens doors again</button></form>{% endfor %}</div>
+    {% endif %}
     {% if a.header is defined %}{% set h = a.header %}
     <dl class="facts">
       <dt>Holder</dt><dd>{% if a.person %}<a href="/t/{{ tenant.slug }}/s/{{ a.site.id }}/people/{{ a.person.id }}"><b>{{ a.person.name }}</b></a>{% else %}<b>unknown</b> <span class="muted small">(credential not in the manager)</span>{% endif %}</dd>

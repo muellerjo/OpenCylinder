@@ -3,7 +3,7 @@
 {% block body %}
 <div class="center">
   <form class="panel login" method="post" action="/login">
-    <div class="brand"><span class="dot"></span> OpenCylinder Manager</div>
+    <div class="brand"><img class="logo" src="/static/logo.svg" alt="" width="22" height="22"> OpenCylinder Manager</div>
     {% for kind, msg in messages %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <input type="hidden" name="next" value="{{ next }}">

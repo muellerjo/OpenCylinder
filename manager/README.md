@@ -9,6 +9,11 @@ to start.
 
 **Highlights:**
 
+- **Shared cards: one card, many organisations, no vendor.** Each organisation
+  runs its own manager with its own keys, and all of them write onto the same
+  card. Nothing is exchanged but a one-time grant file from whoever hands out
+  the cards. Open or shared is a deliberate choice per site, explained in the
+  GUI ([details](#shared-cards)).
 - **Card station:**
   - **Reading:** a card on the reader is detected by itself and explained
     completely: chip data, the genuine-NXP check, free memory, files and raw
@@ -84,7 +89,7 @@ The **start page** (click the OpenCylinder logo) shows what needs doing next.
 |---|---|
 | ![Sites](docs/screenshots/02-sites.png) **Sites.** One per DESFire application, each with its own keys. Create one, or import a `site.json`. | ![Doors](docs/screenshots/08-doors.png) **Doors and zones.** Includes which lock sits where. |
 | ![Person](docs/screenshots/05-person.png) **A person.** Their cards, what the card will carry, roles and extra rights. | ![Card job](docs/screenshots/06-card-job.png) **Card job.** Proxmark3 commands for this card's UID (per-card keys only). |
-| ![Card station](docs/screenshots/12-station.png) **Card station.** A real card on the bench. Left: the chip (type, version, free memory, production date, genuine-NXP check), then each application, one line per fact; "Files and raw data" and "Raw reader output" show the files, access rights and raw bytes. Right: everyone who can get a card, with who needs one first; search filters the list. | ![Access matrix](docs/screenshots/03-access-matrix.png) **Access matrix.** Who opens which door at any time. |
+| ![Card station](docs/screenshots/12-station.png) **Card station.** A real card on the bench. Left: the chip (type, version, free memory, production date, genuine-NXP check) with clickable application chips — yours in blue, other sites' in grey, a red "!" where something is wrong — then each application, one line per fact. Here the station catches a real mistake: a user card that also carries an admin application opens no door, and one click removes it; "Files and raw data" and "Raw reader output" show the files, access rights and raw bytes. Right: everyone who can get a card, with who needs one first; search filters the list. | ![Access matrix](docs/screenshots/03-access-matrix.png) **Access matrix.** Who opens which door at any time. |
 | ![Lock](docs/screenshots/07-lock.png) **A lock.** Identity, state, and cards for commissioning, reassignment and decommissioning. | ![Cards](docs/screenshots/09-cards.png) **Cards and bundles.** Every prepared card, with signed sequence numbers. |
 
 Dark mode follows your system setting:
@@ -105,6 +110,47 @@ Dark mode follows your system setting:
   5. the same user card → DENY blacklisted.
 
   Not for a real door yet.
+
+## Shared cards
+
+![Shared cards](docs/screenshots/14-sharing.png)
+
+**The idea:** a hospital, an EMS station and a household each run their own
+OpenCylinder. Their people carry **one** DESFire EV2/EV3 card holding all
+three applications. Every organisation uses its own keys, and none can read,
+change or forge another's application.
+
+**The three choices** (per site, on the site page under "How this site gets
+onto cards"):
+
+| Choice | What happens | Consequences |
+|---|---|---|
+| **Open cards** | the site creates its application directly | works with every DESFire; but anyone with a reader can erase the card or fill it |
+| **Shared cards — we hand them out** | your organisation is the **card owner**: it prepares each card once (Card station → Card tools → "Prepare this card for shared use") and grants every site exactly one slot | only granted sites can add applications, each within a memory quota; needs EV2/EV3; back up the owner keys |
+| **Shared cards — a partner hands them out** | you import the **grant file** the card owner sent you; your site writes into that slot | your people keep the card they have; the owner cannot read your data, but can still delete your application |
+
+**How a partnership works in practice:**
+1. **The partner creates its site.** The manager suggests a random
+   application number (AID), so it won't collide with anyone else's. The
+   partner tells the card owner that number.
+2. **The card owner grants the slot.** Shared cards → "Grant a slot to a
+   partner organisation" → download the grant file → send it (e-mail, USB
+   stick).
+3. **The partner imports the grant** on its site page. From then on, its card
+   station writes into that slot on the owner's cards.
+
+The grant contains only what the card checks, plus the DAM authentication key.
+It does **not** contain the keys that create grants, so it can't be turned into
+more slots.
+
+Under the hood this is DESFire *Delegated Application Management*, implemented
+in `src/ocmanager/protocol/dam.py` and verified against the Proxmark3 and a real
+DESFire EV3.
+
+**On the bench (2026-11-28):** the manager wrote a hospital user into the
+owner's slot 1 and an EMS station user into slot 2 (imported grant) on one real
+EV3, and the hospital's lock opened for the hospital user on that card. Tests run two **separate installations** against the same
+(simulated) card, and a grant from a different owner is refused by the card.
 
 ## Scripted setup (`ocm` CLI)
 

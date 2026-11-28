@@ -3,7 +3,7 @@
 {% block body %}
 <div class="center">
   <form class="panel login" method="post" action="/setup">
-    <div class="brand"><span class="dot"></span> OpenCylinder Manager — first start</div>
+    <div class="brand"><img class="logo" src="/static/logo.svg" alt="" width="22" height="22"> OpenCylinder Manager — first start</div>
     {% for kind, msg in messages %}<div class="flash {{ kind }}">{{ msg }}</div>{% endfor %}
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <div class="field"><label>Your user name</label><input name="username" required autofocus autocomplete="username"></div>

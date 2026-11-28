@@ -1,0 +1,72 @@
+{% extends "base.html" %}{% import "macros.html" as m with context %}
+{% block content %}
+<h1>Shared cards</h1>
+<div class="hero panel">
+  <div>
+    <h2 class="mt0">One card. Many organisations. No vendor.</h2>
+    <p>A hospital, the EMS station next door and your own front door — each runs its <b>own</b> OpenCylinder, entirely offline, with its <b>own keys</b>, and the people carry <b>one card</b> for all of them.</p>
+    <p class="small muted">No data is ever exchanged between the organisations. The only agreement is who hands out the cards; that party grants each other organisation a slot once.</p>
+  </div>
+  {% include "sharing/card.html" %}
+</div>
+
+<h2>How a site gets onto cards — the choice</h2>
+{% include "sharing/modes.html" %}
+
+<h2>Your organisation as card owner</h2>
+{% if not owner %}
+<div class="panel">
+  <p>Not set up. If your organisation hands out the cards, become the card owner: OpenCylinder creates the three <b>DAM keys</b> (DESFire Delegated Application Management) and seals them like your site keys.</p>
+  {% if ctx.can("members.manage") %}
+  <div class="row">
+    <form method="post" action="/t/{{ tenant.slug }}/sharing/owner" data-confirm="Become the card owner? New DAM keys are created; back up the manager's data afterwards.">{{ m.csrf_field() }}<button>We hand out the cards — become card owner</button></form>
+    {% if settings.allow_dev_keys %}<form method="post" action="/t/{{ tenant.slug }}/sharing/owner">{{ m.csrf_field() }}<input type="hidden" name="dev_keys" value="1"><button class="secondary">Bench: use the public dev test DAM keys</button></form>{% endif %}
+  </div>
+  {% else %}<p class="muted small">Only an owner of this organisation can set this up.</p>{% endif %}
+</div>
+{% else %}
+<div class="panel">
+  <p>{% if owner.dev_keys %}<span class="badge warn">public dev test DAM keys — bench only</span>{% else %}<span class="badge ok">own DAM keys, sealed</span>{% endif %}
+     · {{ grants|length }} slot{{ "" if grants|length == 1 else "s" }} granted</p>
+  <ol class="small howto">
+    <li><b>Prepare each card once:</b> put it on the reader → <a href="/t/{{ tenant.slug }}/reader">Card station</a> → Card tools → “Prepare this card for shared use”.</li>
+    <li><b>Your own sites:</b> on each site's page choose “Shared cards — we hand them out”; the slot is granted automatically.</li>
+    <li><b>Partner organisations:</b> grant them a slot below and send them the grant file. They import it on their site's page.</li>
+  </ol>
+  {% if shown %}{% set g = shown[0] %}
+  <div class="panel plan" id="grant">
+    <h3 class="mt0">Grant for {{ g.label }} — slot {{ g.slot }}, application {{ g.aid }}</h3>
+    <p class="small">Send this to the other organisation (e-mail, USB stick …). It lets them create <b>exactly one</b> application, {{ g.aid }}, in slot {{ g.slot }}, at most {{ g.quota_blocks }} × 32 bytes. It contains the DAM authentication key, but <b>not</b> the keys that create grants — so it cannot be turned into more slots.</p>
+    <div class="row"><a class="btn" hx-boost="false" href="/t/{{ tenant.slug }}/sharing/grants/{{ g.id }}.json">Download grant file</a><button type="button" class="secondary" data-copy="#grant-json">Copy</button></div>
+    <pre id="grant-json" class="hex">{{ shown[1] }}</pre>
+  </div>
+  {% endif %}
+  <div class="tablewrap"><table>
+    <thead><tr><th>Slot</th><th>For</th><th>Application</th><th>Quota</th><th>Granted</th><th></th></tr></thead>
+    <tbody>{% for g in grants %}<tr><td class="mono">{{ g.slot }}</td><td>{{ g.label }}{% if g.site_id %} <span class="badge ok">own site</span>{% else %} <span class="badge">partner</span>{% endif %}</td>
+      <td class="mono">{{ g.aid }}</td><td>{{ g.quota_blocks }} × 32 B</td><td class="small">{{ g.created_at|local }} · {{ g.created_by }}</td>
+      <td>{% if ctx.can("members.manage") %}<a href="/t/{{ tenant.slug }}/sharing?show={{ g.id }}#grant">grant file</a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No slots granted yet.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if ctx.can("members.manage") %}
+  <h3>Grant a slot to a partner organisation</h3>
+  <form method="post" action="/t/{{ tenant.slug }}/sharing/grants" class="row">{{ m.csrf_field() }}
+    <div class="grow"><label>Organisation / site</label><input name="label" required placeholder="EMS Station North"></div>
+    <div><label>Their application number (AID)</label><input name="aid" required pattern="[0-9A-Fa-f]{6}" class="w-num mono" placeholder="{{ suggest }}"></div>
+    <div><label>Quota (× 32 bytes)</label><input type="number" name="quota" value="{{ quota }}" min="{{ min_quota }}" max="200" class="w-num"></div>
+    <button>Grant slot</button>
+  </form>
+  <p class="muted small">Ask the partner for the AID of their site (shown on their site page). An OpenCylinder application needs {{ min_quota }} blocks; {{ quota }} leaves room for growth.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+<h2>Your sites</h2>
+<div class="tablewrap"><table>
+  <thead><tr><th>Site</th><th>Application</th><th>Gets onto cards</th><th></th></tr></thead>
+  <tbody>{% for s in sites %}{% set mo = modes[s.id] %}<tr>
+    <td>{{ s.name }}</td><td class="mono">{{ s.aid }}</td>
+    <td>{% if mo.mode == "open" %}open cards{% elif mo.mode == "dam_owner" %}<span class="badge ok">shared · own slot {{ mo.slot }}</span>{% else %}<span class="badge ok">shared · slot {{ mo.slot }} from {{ mo.owner_label }}</span>{% endif %}</td>
+    <td><a href="/t/{{ tenant.slug }}/s/{{ s.id }}#cards">change</a></td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

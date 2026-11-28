@@ -200,3 +200,51 @@ a.site-card:hover { border-color: var(--accent); text-decoration: none; }
 .activity .act { display: flex; flex-direction: column; padding: .3rem 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
 .activity .act:last-of-type { border-bottom: 0; }
 ol.howto { margin: 0; padding-left: 1.2rem; } ol.howto li { margin-bottom: .35rem; }
+
+/* application chips (card station) */
+.appchips { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .2rem; }
+a.appchip { display: inline-flex; align-items: center; gap: .35rem; padding: .12rem .55rem; border-radius: 999px;
+            font-size: .82rem; border: 1.5px solid var(--line); background: var(--code); color: var(--muted);
+            text-decoration: none; white-space: nowrap; }
+a.appchip:hover { text-decoration: none; filter: brightness(1.05); box-shadow: 0 0 0 2px var(--accent); }
+a.appchip.ours { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 500; }
+a.appchip.system { background: var(--panel); border-color: var(--accent); color: var(--accent); }
+a.appchip.bad:not(.ours) { border-color: var(--bad); }
+.appchip-warn { display: inline-grid; place-items: center; width: 1.05em; height: 1.05em; border-radius: 50%;
+                background: var(--bad); color: #fff; font-size: .72rem; font-weight: 700; }
+.app-panel { scroll-margin-top: 1rem; border-left-width: 4px; }
+.app-panel.ours { border-left-color: var(--accent); }
+.app-panel.system { border-left-color: var(--accent); border-left-style: dashed; }
+.app-panel.foreign { border-left-color: var(--line); }
+.app-panel:target { animation: flash-target 1.6s ease-out; }
+@keyframes flash-target { 0% { box-shadow: 0 0 0 4px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .app-panel:target { animation: none; } }
+.brand .logo { width: 26px; height: 26px; flex: none; }
+.activity .act.ok a, .activity .act.ok > span:last-child { color: var(--ok); }
+.activity .act.bad a, .activity .act.bad > span:last-child { color: var(--bad); }
+.activity .act.warn > span:last-child { color: var(--warn); }
+td.act-bad, td.act-bad a { color: var(--bad); } td.act-ok a { color: var(--ok); }
+
+/* shared cards */
+.hero { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.4rem; align-items: center; }
+@media (max-width: 900px) { .hero { grid-template-columns: 1fr; } }
+.cardpic { background: linear-gradient(135deg, var(--code), var(--panel)); border: 1px solid var(--line); border-radius: 14px;
+           padding: 1rem; display: flex; flex-direction: column; gap: .45rem; aspect-ratio: 1.586; justify-content: center; }
+.cardpic-chip { font-size: .75rem; color: var(--muted); font-weight: 600; letter-spacing: .05em; }
+.cardpic-app { border-radius: 8px; padding: .35rem .6rem; display: flex; justify-content: space-between; gap: .6rem; font-size: .85rem; }
+.cardpic-app span { opacity: .85; font-size: .78rem; }
+.cardpic-app.ours { background: var(--accent); color: var(--accent-ink); }
+.cardpic-app.partner { background: var(--ok-bg); color: var(--ok); }
+.cardpic-app.partner2 { background: var(--warn-bg); color: var(--warn); }
+.cardpic-note { font-size: .75rem; color: var(--muted); }
+.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .8rem; margin: .6rem 0; }
+.mode { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .8rem 1rem; }
+.mode h3 { margin-top: 0; }
+ul.pros-cons { list-style: none; padding: 0; margin: .4rem 0; }
+ul.pros-cons li { padding-left: 1.3rem; position: relative; margin-bottom: .25rem; }
+ul.pros-cons li.pro::before { content: "✓"; color: var(--ok); position: absolute; left: 0; font-weight: 700; }
+ul.pros-cons li.con::before { content: "!"; color: var(--warn); position: absolute; left: .25rem; font-weight: 700; }
+form.choice .opt { display: block; color: var(--ink); font-size: .95rem; margin: .45rem 0; }
+form.choice .opt.disabled { opacity: .55; }
+form.choice textarea { margin: .2rem 0 .4rem; }

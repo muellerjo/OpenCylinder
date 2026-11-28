@@ -12,8 +12,14 @@ ui = APIRouter()
 api = APIRouter(tags=["audit"])
 
 
-def events(db: Session, tenant_id: int | None, q: str = "", limit: int = 300, platform_only=False):
+READS = ("card.inspect", "card.plan")
+
+
+def events(db: Session, tenant_id: int | None, q: str = "", limit: int = 300, platform_only=False,
+           reads: bool = True):
     stmt = select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)
+    if not reads:
+        stmt = stmt.where(AuditEvent.action.not_in(READS))
     if platform_only:
         stmt = stmt.where(AuditEvent.tenant_id.is_(None))
     elif tenant_id is not None:
@@ -25,16 +31,17 @@ def events(db: Session, tenant_id: int | None, q: str = "", limit: int = 300, pl
 
 
 @ui.get("/t/{tenant}/audit")
-def tenant_audit(q: str = "", ctx: TenantContext = Depends(requires("audit.read"))):
-    return page(ctx.request, "audit/list.html", ctx=ctx, events=events(ctx.db, ctx.tenant.id, q), q=q,
-                scope="tenant")
+def tenant_audit(q: str = "", reads: str = "", ctx: TenantContext = Depends(requires("audit.read"))):
+    from .describe import describe
+    rows = describe(ctx, events(ctx.db, ctx.tenant.id, q, reads=bool(reads)))
+    return page(ctx.request, "audit/list.html", ctx=ctx, rows=rows, q=q, reads=bool(reads), scope="tenant")
 
 
 @ui.get("/platform/audit")
 def platform_audit(request: Request, q: str = "", db: Session = Depends(get_db),
                    _op=Depends(require_platform_admin)):
     """Platform-level events only (logins, tenants, accounts) — not tenants' data."""
-    return page(request, "audit/list.html", events=events(db, None, q, platform_only=True), q=q,
+    return page(request, "audit/list.html", rows=[(e, None) for e in events(db, None, q, platform_only=True)], q=q,
                 scope="platform")
 
 

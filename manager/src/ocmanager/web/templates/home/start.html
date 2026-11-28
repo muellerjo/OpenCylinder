@@ -43,7 +43,9 @@
     {% if o.recent %}
     <h2>Latest activity</h2>
     <div class="panel activity">
-      {% for e in o.recent %}<div class="act"><span class="muted small mono">{{ e.at|local(o.tz) }}</span><span>{{ e.operator_name }} · <b>{{ e.action }}</b> <span class="muted">{{ e.target }}</span></span></div>{% endfor %}
+      {% for e, l in o.recent %}<div class="act {{ l.tone }}">
+        <span class="muted small">{{ e.at|local(o.tz) }} · {{ e.operator_name }}{% if l.site and o.sites|length > 1 %} · {{ l.site }}{% endif %}</span>
+        <span>{% if l.href %}<a href="{{ l.href }}">{{ l.text }}</a>{% else %}{{ l.text }}{% endif %}</span></div>{% endfor %}
       {% if ctx.can("audit.read") %}<a class="small" href="{{ t }}/audit">Full audit log →</a>{% endif %}
     </div>
     {% endif %}

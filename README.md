@@ -8,6 +8,61 @@ components are optional additions ([`docs/online-architecture.md`](docs/online-a
 > **Status: early development.** Nothing here is secure for a real door yet.
 > See [Security status](#security-status).
 
+## One card. Many organisations. No vendor.
+
+**This is what OpenCylinder is about.** The hospital you work at, the EMS
+station you volunteer for and your own front door can **each run their own
+OpenCylinder**, entirely separately and entirely offline. You carry **one card**
+for all of them.
+
+```
+                ┌───────────────── one DESFire EV2/EV3 card ─────────────────┐
+                │  Hospital      own keys   → hospital doors                 │
+                │  EMS station   own keys   → vehicle hall, station          │
+                │  Home          own keys   → your front door                │
+                └────────────────────────────────────────────────────────────┘
+   Hospital manager          EMS station manager          your manager
+   (own installation)        (own installation)           (own installation)
+          └──────────── nothing is exchanged between them ─────────────┘
+```
+
+- **Separate systems, one card.** Each organisation writes its own application
+  onto the card, with its own keys. None of them can read, change or forge
+  another's application, and the chip itself enforces this.
+- **Nothing to exchange.** No shared server, no shared database, no shared
+  keys, no network between the organisations.
+  - The **application numbers** are chosen at random by each manager, so they
+    don't collide.
+  - **Who hands out the cards** is agreed once. That party, the card owner,
+    gives each other organisation a **slot** on its cards: one small grant
+    file, sent once.
+- **No vendor in the middle.** With commercial systems, a second organisation
+  on the same card means the same vendor, a licence, or a second card. With
+  OpenCylinder, anyone can run their own site, now and in 20 years.
+- **Built on what the chip already does:** DESFire EV2/EV3 *Delegated
+  Application Management* (DAM).
+  - The card owner prepares each card once.
+  - Every site creates its application inside its granted slot, with its
+    memory quota.
+  - Nobody else can add applications, and the card owner never sees the
+    sites' keys.
+
+In the manager this is a deliberate choice per site, with the consequences
+explained right where you choose:
+- **open cards:** simple, works with every DESFire, but anyone can erase the
+  card;
+- **shared cards that we hand out;**
+- **shared cards that a partner hands out.**
+
+**Verified on real hardware:** one DESFire EV3 carrying a hospital and an EMS
+station application, both written by their managers into DAM slots. The
+hospital's lock opened for the hospital user.
+
+[More about shared cards](manager/README.md#shared-cards) ·
+[the card-format spec](spec/card-format.md#multiple-sites-on-one-card)
+
+![Shared cards in the manager](manager/docs/screenshots/14-sharing.png)
+
 ## Try it — the manager GUI
 
 ```bash
@@ -23,6 +78,10 @@ account, no internet**.
 
 **What you get:**
 
+- 🤝 **Shared cards.** Several independent organisations on one card, each with
+  its own keys and its own installation (see above). Prepare cards, grant
+  slots, import grants, and choose open or shared per site, with the
+  consequences explained.
 - 🪪 **Card station.**
   - **Reading:** put a card on the Proxmark3 and the manager detects it by
     itself. It shows the chip, the free memory, the genuine-NXP check and
@@ -178,7 +237,7 @@ involved, verified on the bench. Details live in the linked documents.
 - [x] Card format v1: header + door/zone access list, one application per site, 3 AES keys per site (issuer, read, UID) — [`card-format.md`](spec/card-format.md)
 - [x] Per-card keys: NXP AN10922 diversification (M = UID ‖ AID)
 - [x] Time profiles (2 intervals, night shifts) and a POSIX time-zone rule on the lock — [`time-profiles.md`](spec/time-profiles.md)
-- [x] Several independent sites on one card via DESFire DAM (EV2/EV3); a two-site EV3 card was verified with the lock
+- [x] **Several independent organisations on one card** via DESFire DAM (EV2/EV3): a two-site EV3 card was verified with the lock, and the manager has card owners, grants, and open or shared cards per site
 - [x] Admin cards (draft spec): signed maintenance bundles (ECDSA P-256, monotonic sequence), blacklist add/remove/replace, time sync with rollback rule — [`admin-card.md`](spec/admin-card.md)
 - [x] Commissioning encrypted to one lock (ECIES to the lock's own device key), identify card, reassignment (0x31), decommission (0x40)
 - [ ] Event-log read-out via admin card (privacy rules first)

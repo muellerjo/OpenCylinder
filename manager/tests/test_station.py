@@ -235,3 +235,29 @@ def test_truncated_read_does_not_break_the_page(admin, hospital, card):
     card.run = short
     html = station(admin, "read")
     assert "read incomplete" in html and "Chip" in html
+
+
+def test_application_chips_link_to_details(admin, hospital, card):
+    import re
+    card.apps["F51001"] = {"keys": {}, "files": {}, "free": set()}            # someone else's
+    sara = person(admin, hospital, "Sara")
+    station(admin, "write-user", site=hospital, person=sara["id"], uid=UID)
+    html = station(admin, "read")
+    chips = {aid: cls for cls, aid in re.findall(r'<a class="appchip (\w+)[^"]*"\s+href="#app-(\w+)"', html)}
+    assert chips == {"F51001": "foreign", "4F4331": "ours"}
+    assert 'id="app-4F4331"' in html and 'id="app-F51001"' in html
+    assert "1 of 2 yours" in html and "User card · St. Example Hospital" in html
+
+
+def test_user_card_with_admin_app_opens_nothing(admin, hospital, card):
+    sara = person(admin, hospital, "Sara")
+    station(admin, "write-user", site=hospital, person=sara["id"], uid=UID)
+    station(admin, "write-admin", site=hospital, uid=UID, kind="maintenance", valid_days="2", on_user_card="1")
+    r = inspect(admin)
+    u = next(a for a in r["applications"] if a["kind"] == "user")
+    assert u["opens_now"] == [] and "opens NO door" in u["problems"][0]
+    html = station(admin, "read")
+    assert "Remove 4F4341 so the card opens doors again" in html
+    station(admin, "remove-app", uid=UID, aid="4F4341")
+    u = inspect(admin)["applications"][0]
+    assert u["problems"] == [] and 4 in u["opens_now"]

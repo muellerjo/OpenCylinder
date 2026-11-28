@@ -8,6 +8,30 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
 ## [Unreleased]
 
 ### Added
+- manager: **shared cards** — several independent organisations on one DESFire
+  EV2/EV3 card via DAM.
+  - Card owner: DAM keys, sealed; "Prepare this card for shared use" in the
+    card station.
+  - Grants for own sites and partner organisations, as a downloadable grant
+    file without the grant-creating keys.
+  - Per site, a deliberate choice: open cards, shared cards that we hand out,
+    or shared cards that a partner hands out (import the grant). The
+    consequences are explained in the GUI.
+  - The card station creates the application in the granted slot and explains
+    refusals.
+  - New sites get random application numbers, so independent organisations
+    don't collide.
+  - DAM code moved to `ocmanager.protocol.dam` (the examples use it); new
+    tables only, so existing databases keep working.
+  - Tests: two separate installations writing onto one simulated card; a grant
+    from another owner is refused by the card.
+  - Bench-verified 2026-11-28 on a real DESFire EV3:
+    1. the card was prepared (DAM keys already present, recognised);
+    2. the hospital wrote Sara into its own slot 1;
+    3. the EMS station wrote Tom into slot 2 with an imported grant;
+    4. the lock (hospital door 4) opened for Sara on this two-organisation
+       card: "OPEN via zone 4".
+- README: "One card. Many organisations. No vendor." now leads the project page.
 - manager: **card station** (`/t/<tenant>/reader`) replaces the separate inspector
   and job pages for everyday work.
   - It detects the card on the Proxmark3 by itself.
@@ -30,6 +54,26 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
   list of everyone who can get a card, most urgent first ("needs a new
   card", "no card yet", "card not written yet", "changed since written");
   the search filters it; the person on the current card is marked.
+- manager: card station: application chips. Yours are blue (user / admin card of
+  your site), OpenCylinder system applications are outlined, others grey, and a
+  red "!" marks problems. A click jumps to the details and highlights them.
+- manager: card station: a user card that also carries the site's admin or
+  commissioning application now shows "opens NO door" (locks treat it as an
+  admin card), with a one-click "Remove … so the card opens doors again".
+  Found on the bench.
+- manager: readable activity. Audit events are described as sentences with
+  names looked up, e.g. "wrote a user card — Sara Yilmaz — credential 2001,
+  3 entries onto card 04AA…", "blacklisted card 2001 of Sara Yilmaz — lost
+  on the bus", "lock bench XIAO: commissioning → owned, door 4". They link to
+  the person, lock or card job, and are coloured (written = green, failed /
+  blacklisted = red).
+  - Start page: a "prepared" card that was then written appears once.
+  - Audit log: a "What happened" column, the raw event folded under
+    "Details", and card reads hidden unless "show card reads" is ticked.
+- manager: new logo "OC": an O (strong blue) lying over an interlocking C (light
+  blue), reading O-C for OpenCylinder. It is used in the sidebar, the login and
+  setup pages and the favicon (`static/logo.svg`); all screenshots were
+  refreshed.
 - manager: start page (`/t/<tenant>`, the OpenCylinder logo links to it).
   - Quick actions.
   - "Needs attention": people without a written card, locks waiting for
@@ -37,7 +81,6 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
     (changed after the last maintenance card), dev-key sites, empty sites.
   - One card per site with counts; latest activity (changes only).
   - The sites list moved to `/t/<tenant>/sites`.
-  - The blue ring is now the favicon (`static/favicon.svg`).
 - manager: card station: chip panel and raw data.
   - The chip panel shows UID, type, hardware/software version, memory and free
     bytes, production week and batch, the NXP originality check, card master

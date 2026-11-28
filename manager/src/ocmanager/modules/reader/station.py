@@ -31,6 +31,7 @@ from ..people import service as P
 from ..people.models import Person
 from ..sites import service as S
 from ..sites.models import Site
+from ..sharing import service as SH
 from . import service as R
 
 ADMIN_KINDS = ("maintenance", "blacklist", "decommission", "reassign")
@@ -88,11 +89,15 @@ def plan_user(ctx: TenantContext, site: Site, person: Person, card: dict) -> dic
             "notes": [], "warnings": [], "needs_replace": False, "displaced": None,
             "credential": person.active_credential}
     app = _app(card, site.aid)
+    sc = SH.site_cards(ctx, site)
+    plan["card_mode"] = sc
     if app is None:
         plan["mode"] = "create"
         others = [a["aid"] for a in card["apps"]]
-        plan["notes"].append("creates the site application" +
-                             (f" — the other applications ({', '.join(others)}) stay" if others else ""))
+        how = ("creates the site application" if sc.mode == "open" else
+               f"creates the site application in shared-card slot {sc.slot} (DAM, granted by {sc.owner_label}, "
+               f"quota {sc.quota_blocks} × 32 bytes) — needs a card prepared for shared use")
+        plan["notes"].append(how + (f" — the other applications ({', '.join(others)}) stay" if others else ""))
     elif _readable(app):
         plan["mode"] = "update"
         plan["notes"].append("updates the card in place (keys and other applications stay)")
@@ -186,16 +191,47 @@ def write_user(ctx: TenantContext, site: Site, person: Person, uid: str, replace
     k0, k1 = E.card_keys(bytes.fromhex(uid), site.aid, keys.issuer_master, keys.read_master)
     f0, f1 = bytes.fromhex(job.payload["file0"]), bytes.fromhex(job.payload["file1"])
     if plan["mode"] == "create":
-        steps = [E.create_app_step(site.aid)] + E.user_app_steps(site.aid, f0, f1, k0, k1, keys.uid_key.hex().upper())
+        grant = SH.site_grant(ctx, site)
+        first = E.create_app_step(site.aid) if grant is None else \
+            E.dam_create_step(site.aid, int(grant["dam_slot"]), grant)
+        steps = [first] + E.user_app_steps(site.aid, f0, f1, k0, k1, keys.uid_key.hex().upper())
     else:
         steps = E.user_update_steps(site.aid, f0, f1 + bytes(FILE1_SIZE - len(f1)), k0, k1)
     ok, results = _run(ctx, site, job, steps, sp)
     if ok:
         J.mark_written(ctx, site, job, uid, f"station: {plan['mode']}")
         sp.commit()
+    msg = f"{person.name}'s card written and verified ({plan['mode']})" if ok else \
+        "Writing failed — nothing was changed in the manager"
+    if not ok and results and not results[0]["ok"] and "DELEGATED" in results[0]["desc"]:
+        msg = ("Shared-card slot refused — this card is not prepared for shared use by "
+               f"{plan['card_mode'].owner_label}, the slot is already used on this card, or the card is not "
+               "a DESFire EV2/EV3. Nothing was changed.")
+    return {"ok": ok, "results": results, "message": msg}
+
+
+def prepare_card(ctx: TenantContext, uid: str) -> dict:
+    """Card owner: set the DAM keys on this card, once — then sites can create their
+    applications in the slots the owner granted (and nobody else can)."""
+    ctx.require("members.manage")
+    _fresh_card(ctx, uid)
+    want = SH.card_key_steps_values(ctx)
+    reader = R.get_reader(ctx)
+    ok, results = R.execute(reader, E.dam_key_steps(want))
+    if not ok:      # already set? the card keeps DAM keys (stored with parity bits) — set again over them
+        from ...protocol.dam import stored_2tdea
+        again = {no: k for (no, k), r in zip(sorted(want.items()), results) if not r["ok"]}
+        ok2, res2 = R.execute(reader, E.dam_key_steps(again, old={no: stored_2tdea(k) for no, k in again.items()}))
+        if ok2:
+            results = [r if r["ok"] else {**r, "ok": True, "desc": r["desc"] + " (was already set)"}
+                       for r in results]
+            ok = True
+    ctx.audit("sharing.prepare", f"card {uid}", ok=ok)
     return {"ok": ok, "results": results,
-            "message": (f"{person.name}'s card written and verified ({plan['mode']})" if ok else
-                        "Writing failed — nothing was changed in the manager")}
+            "message": ("Card prepared for shared use — your sites and partners can now add their applications "
+                        "in the slots you granted" if ok else
+                        "Could not prepare the card — it is prepared by another card owner, its card master key "
+                        "is not the factory key, or it is not a DESFire EV2/EV3")}
 
 
 def write_admin(ctx: TenantContext, site: Site, uid: str, kind: str, lock: Lock | None = None,

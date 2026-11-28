@@ -90,9 +90,16 @@ def overview(ctx: TenantContext) -> dict:
                           "href": f"/t/{ctx.tenant.slug}/sites", "action": "Create a site"})
     recent = []
     if ctx.can("audit.read"):
-        # changes only — card reads stay in the audit log, but would flood this list
-        recent = list(ctx.db.scalars(select(AuditEvent).where(
+        # changes only — card reads stay in the audit log, but would flood this list; a "prepared"
+        # card that was then written shows once (as "wrote …")
+        from ..audit.describe import describe
+        evs = list(ctx.db.scalars(select(AuditEvent).where(
             AuditEvent.tenant_id == ctx.tenant.id, AuditEvent.action.not_in(("card.inspect", "card.plan")))
-            .order_by(AuditEvent.id.desc()).limit(8)))
+            .order_by(AuditEvent.id.desc()).limit(40)))
+        written = {e.target for e in evs if e.action == "card.written"}
+        prepared = {"card.user", "card.maintenance", "card.blacklist", "card.commissioning",
+                    "card.decommission", "card.reassign"}
+        evs = [e for e in evs if not (e.action in prepared and e.target in written)][:8]
+        recent = describe(ctx, evs)
     return {"sites": cards, "attention": attention, "recent": recent, "modules": mods,
             "now": datetime.now(timezone.utc), "tz": sites[0].timezone if sites else None}

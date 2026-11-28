@@ -65,11 +65,14 @@ def _render(ctx: TenantContext, *, card=None, error=None, banner=None, plan=None
     admin_warnings = ST.plan_admin(ctx, sel_site, card) if card and card.get("present") and sel_site else []
     rows = ST.writable_people(ctx, sel_site) if (card and card.get("present") and sel_site
                                                   and ctx.can("cards.issue")) else []
+    from ..sharing import service as SH
+    card_owner = SH.owner(ctx)
+    modes = {s.id: SH.site_cards(ctx, s) for s in sites}
     tpl = "reader/page.html" if full else "reader/station.html"
     return page(ctx.request, tpl, ctx=ctx, ready=_ready(ctx), card=card, error=error, banner=banner, plan=plan,
                 prefill=prefill, sites=sites, sel_site=sel_site, locks=locks, site_of=site_of, states=LOCK_STATES,
                 admin_warnings=admin_warnings, rows=rows, q="",
-                uid=card["uid"] if card and card.get("present") else "")
+                uid=card["uid"] if card and card.get("present") else "", card_owner=card_owner, modes=modes)
 
 
 def _station(ctx, fn, f: dict):
@@ -162,6 +165,11 @@ def station_remove_app(f: dict = Depends(form_body), ctx: TenantContext = Depend
     return _station(ctx, lambda: ST.remove_app(ctx, f.get("uid", ""), f.get("aid", "")), f)
 
 
+@ui.post(BASE + "/prepare")
+def station_prepare(f: dict = Depends(form_body), ctx: TenantContext = Depends(READ)):
+    return _station(ctx, lambda: ST.prepare_card(ctx, f.get("uid", "")), {})
+
+
 @ui.post(BASE + "/erase")
 def station_erase(f: dict = Depends(form_body), ctx: TenantContext = Depends(READ)):
     return _station(ctx, lambda: ST.erase(ctx, f.get("uid", "")), {})
@@ -204,7 +212,7 @@ def reader_write_user_api(site_id: int, person_id: int, uid: str, replace: bool 
 
 
 MODULE = Module(
-    name="reader", title="Card station", api=api, ui=ui, requires=["sites", "people", "locks", "cards"],
+    name="reader", title="Card station", api=api, ui=ui, requires=["sites", "people", "locks", "cards", "sharing"],
     nav=[NavItem("Card station", "/t/{tenant}/reader", "tenant", "site.read", 20)],
 )
 

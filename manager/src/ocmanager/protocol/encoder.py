@@ -91,6 +91,16 @@ def dam_create_step(aid: str, slot: int, grant: dict) -> Step:
                 f"-k {grant['dam_auth_key']} --enck {grant['enck']} --dammac {grant['dammac']}")
 
 
+def dam_key_steps(keys: dict[int, str], old: dict[int, str] | None = None) -> list[Step]:
+    """Card owner: set the DAM keys (0x10 auth, 0x11 MAC, 0x12 ENC, 2TDEA) with the factory
+    card master key. `old` = the keys' current (stored) values when they are already set."""
+    names = {0x10: "DAM auth key", 0x11: "DAM MAC key", 0x12: "DAM ENC key"}
+    return [Step(f"set {names[no]} (0x{no:02X})",
+                 f"hf mfdes changekey -n 0 -t 2tdea -k {ZERO} --newkeyno {no} --oldalgo 2tdea "
+                 f"--oldkey {(old or {}).get(no, ZERO)} --newalgo 2tdea --newkey {k} --newver 00")
+            for no, k in sorted(keys.items())]
+
+
 def kdf_check_steps(aid: str, read_master_hex: str, kdf_input_hex: str) -> list[Step]:
     """Bench self-check against the Proxmark's own AN10922. Puts the MASTER read key on the
     command line — dev keys only, never for a real site (the manager leaves it out)."""

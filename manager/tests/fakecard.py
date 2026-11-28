@@ -32,6 +32,9 @@ class FakeDesfire:
         self.present = True
         self.apps: dict[str, dict] = {}
         self.log: list[str] = []
+        self.dam = {0x10: ZERO, 0x11: ZERO, 0x12: ZERO}     # raw DAM keys (factory: not usable)
+        self.dam_stored = dict(self.dam)                     # as the card reports them (parity bits)
+        self.slots: dict[int, str] = {}
 
     # what the manager calls
     def batch(self, cmds):
@@ -61,10 +64,33 @@ class FakeDesfire:
             rows = [f"[+]  {fid:02X} |      | 0x00 Standard data   | {'Plain' if fid in app['free'] else 'Full'}  | "
                     f"1000, key1 key0 key0 key0 | Size {len(f)} / 0x{len(f):X}" for fid, f in app["files"].items()]
             return "[=] --- File list ---\n[+]  ID |ISO ID| File type | Mode | Rights | File settings\n" + "\n".join(rows)
-        if c == "hf mfdes formatpicc":
+        if c == "hf mfdes formatpicc":                                  # DAM keys survive a format
             self.apps.clear()
+            self.slots.clear()
             return "[+] Desfire format: done!"
         aid = arg(c, "aid")
+        if c.startswith("hf mfdes changekey") and aid is None:            # card level: DAM keys
+            from ocmanager.protocol.dam import stored_2tdea
+            no, old, new = int(arg(c, "newkeyno")), arg(c, "oldkey"), arg(c, "newkey")
+            if no not in self.dam or old != self.dam_stored[no]:
+                return "[!] Change key error: authentication / old key wrong"
+            self.dam[no], self.dam_stored[no] = new, stored_2tdea(new)
+            return "[+] Change key ok"
+        if c.startswith("hf mfdes createdelegateapp"):
+            from ocmanager.protocol import dam as D
+            if self.dam[0x10] == ZERO or re.search(r"-k (\w+)", c).group(1) != self.dam[0x10]:
+                return "[!] DAM authentication error"
+            slot, quota = int(arg(c, "damslot"), 16), int(arg(c, "quota"), 16)
+            p1 = D.part1(bytes.fromhex(aid)[::-1], slot, int(arg(c, "damslotver"), 16), quota,
+                         int(arg(c, "ks1"), 16), int(arg(c, "ks2"), 16))
+            mac = D.dammac(bytes.fromhex(self.dam[0x11]), p1, bytes.fromhex(arg(c, "enck")))
+            if mac.hex().upper() != arg(c, "dammac").upper():
+                return "[!] CreateDelegatedApplication error: DAMMAC wrong (grant not from this card owner)"
+            if slot in self.slots or aid in self.apps:
+                return "[!] CreateDelegatedApplication error: duplicate"
+            self.slots[slot] = aid
+            self.apps[aid] = {"keys": {0: ZERO, 1: ZERO, 2: ZERO}, "files": {}, "free": set()}
+            return "[+] Delegated application created"
         key = re.search(r"-k (\w+)", c)
         key = key.group(1) if key else None
         if c.startswith("hf mfdes createapp"):

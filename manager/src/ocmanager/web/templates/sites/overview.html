@@ -16,6 +16,26 @@
     <button type="button" class="secondary" data-copy="#pk">Copy</button>
   {% else %}<p class="flash error">This site has no keys.</p>{% endif %}
 </div>
+{% if card_mode is not none %}
+<div class="panel" id="cards">
+  <h2 class="mt0">How this site gets onto cards</h2>
+  <p>Now: {% if card_mode.mode == "open" %}<b>open cards</b>{% elif card_mode.mode == "dam_owner" %}<b>shared cards, own slot {{ card_mode.slot }}</b> (quota {{ card_mode.quota_blocks }} × 32 B){% else %}<b>shared cards, slot {{ card_mode.slot }} granted by {{ card_mode.owner_label }}</b> (quota {{ card_mode.quota_blocks }} × 32 B){% endif %}
+     · application <span class="mono">{{ site.aid }}</span></p>
+  <details {% if card_mode.mode == "open" %}open{% endif %}><summary>What the choices mean</summary>{% include "sharing/modes.html" %}
+    <p class="small"><a href="/t/{{ tenant.slug }}/sharing">More about shared cards →</a></p></details>
+  {% if ctx.can("site.write") %}
+  <form method="post" action="/t/{{ tenant.slug }}/s/{{ site.id }}/card-mode" class="choice">{{ m.csrf_field() }}
+    <label class="opt"><input type="radio" name="mode" value="open" {% if card_mode.mode == "open" %}checked{% endif %}> <b>Open cards</b> <span class="muted small">— simple; anyone can erase the card</span></label>
+    <label class="opt {{ '' if card_owner else 'disabled' }}"><input type="radio" name="mode" value="dam_owner" {% if card_mode.mode == "dam_owner" %}checked{% endif %} {% if not card_owner %}disabled{% endif %}> <b>Shared cards — we hand them out</b>
+      <span class="muted small">— {% if card_owner %}your organisation is the card owner; a slot is granted automatically{% else %}set your organisation up as card owner first (<a href="/t/{{ tenant.slug }}/sharing">Shared cards</a>){% endif %}</span></label>
+    <label class="opt"><input type="radio" name="mode" value="dam_guest" {% if card_mode.mode == "dam_guest" %}checked{% endif %}> <b>Shared cards — a partner hands them out</b> <span class="muted small">— paste the grant file you received:</span></label>
+    <textarea name="grant" rows="4" class="mono small" placeholder='{"format": "opencylinder-dam-grant/1", "aid": "{{ site.aid }}", …}'></textarea>
+    <p class="muted small">Tell the card owner your application number: <b class="mono">{{ site.aid }}</b>. Cards already written stay as they are; the choice applies to cards created from now on.</p>
+    <button>Save</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
 {% if ctx.can("site.write") %}
 <div class="panel">
   <h2 class="mt0">Settings</h2>

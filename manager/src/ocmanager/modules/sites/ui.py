@@ -23,7 +23,12 @@ def _site_url(ctx, site, sub=""):
 @router.get("/t/{tenant}/sites")
 def tenant_home(ctx: TenantContext = Depends(READ)):
     sites = S.list_sites(ctx)
-    return page(ctx.request, "sites/tenant_home.html", ctx=ctx, site_list=sites)
+    suggest = None
+    if any(m.name == "sharing" for m in ctx.request.app.state.modules):
+        from ..sharing.service import random_aid
+        a = random_aid(ctx)
+        suggest = (a, random_aid(ctx, {a}))
+    return page(ctx.request, "sites/tenant_home.html", ctx=ctx, site_list=sites, suggest=suggest)
 
 
 @router.post("/t/{tenant}/sites")
@@ -51,7 +56,11 @@ def site_import(file: UploadFile = File(...), dev_pem: UploadFile | None = File(
 @router.get(SITE)
 def site_overview(site_id: int, ctx: TenantContext = Depends(READ)):
     site = ctx.site(site_id)
-    return page(ctx.request, "sites/overview.html", ctx=ctx, site=site,
+    card_mode, card_owner = None, None
+    if any(m.name == "sharing" for m in ctx.request.app.state.modules):
+        from ..sharing import service as SH
+        card_mode, card_owner = SH.site_cards(ctx, site), SH.owner(ctx)
+    return page(ctx.request, "sites/overview.html", ctx=ctx, site=site, card_mode=card_mode, card_owner=card_owner,
                 public_key=S.management_public_key(ctx, site))
 
 

@@ -22,24 +22,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from dam import DAM_AUTH_KEY, DAM_ENC_KEY, DAM_MAC_KEY, grant  # noqa: E402
+from ocmanager.protocol.dam import stored_2tdea  # noqa: E402  (shared implementation)
 from write_test_card import ZERO, looks_failed, run_pm3  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 DAM_KEYS = [(0x10, "DAM auth key", DAM_AUTH_KEY), (0x11, "DAM MAC key", DAM_MAC_KEY),
             (0x12, "DAM ENC key", DAM_ENC_KEY)]
-
-
-def stored_2tdea(hex_key: str, version: int = 0) -> str:
-    """How the card stores a 2TDEA key: the lowest bit of each byte is not key
-    material; DESFire puts the key version into the first 8 bytes' lowest bits
-    (MSB first), the second 8 bytes have it set (as reported by the Proxmark
-    after ChangeKey, e.g. D0D1D2D3.. -> D0D0D2D2..D9D9DBDB..)."""
-    out = bytearray(bytes.fromhex(hex_key))
-    for i in range(8):
-        out[i] = (out[i] & 0xFE) | ((version >> (7 - i)) & 1)
-    for i in range(8, 16):
-        out[i] |= 0x01
-    return out.hex().upper()
 
 
 def main():

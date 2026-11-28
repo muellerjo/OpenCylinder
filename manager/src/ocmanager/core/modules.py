@@ -21,7 +21,7 @@ from importlib.metadata import entry_points
 
 from fastapi import APIRouter
 
-BUILTIN = ["auth", "platform", "home", "sites", "people", "locks", "cards", "access", "reader", "audit"]
+BUILTIN = ["auth", "platform", "home", "sites", "sharing", "people", "locks", "cards", "access", "reader", "audit"]
 
 
 @dataclass

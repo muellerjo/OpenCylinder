@@ -210,6 +210,21 @@ def inspect(ctx: TenantContext) -> dict:
             app["problems"].append(f"could not decode this application ({e}) — read again")
         apps.append(app)
 
+    # A lock looks for admin / commissioning applications FIRST: a user card that also carries
+    # one of them opens no door (bench: "admin application found" / "commissioning card ignored").
+    for app in apps:
+        if app["kind"] != "user" or app.get("site") is None:
+            continue
+        blockers = [a for a in aids if a in (app["site"].admin_aid, COMMISSIONING_AID)]
+        if blockers:
+            app["blocked_by"] = blockers
+            app["opens"] = []
+            app["refusal"] = "the card also carries " + " and ".join(blockers)
+            app["problems"].insert(0, "opens NO door: the card also carries "
+                                   + " and ".join(f"the {'admin' if b != COMMISSIONING_AID else 'commissioning'} "
+                                                  f"application {b}" for b in blockers)
+                                   + " — locks treat it as an admin card. Remove it to use the card again.")
+
     ctx.audit("card.inspect", f"card {uid_hex}", aids=aids)
     chip = {**E.parse_14a(info), **E.parse_mfdes_info(des_out)}
     return {"present": True, "uid": uid_hex, "type": _card_type(info), "aids": aids, "apps": apps, "now": now,

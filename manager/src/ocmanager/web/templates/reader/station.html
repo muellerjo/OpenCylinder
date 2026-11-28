@@ -1,3 +1,4 @@
+{% import "reader/appchips.html" as ac with context %}
 {% set present = card and card.present %}
 {% set base = "/t/" ~ tenant.slug ~ "/reader" %}
 {# what the poller / "Read again" send along, so a pre-selection survives a re-read #}
@@ -11,7 +12,7 @@
   {% else %}
     <span class="badge ok">Proxmark3</span>
     {% if present %}<span>Card <b class="mono">{{ card.uid }}</b> <span class="muted small">{{ card.type }}</span>
-      {% for a in card.aids %}<span class="badge mono">{{ a }}</span> {% else %}<span class="badge">empty</span>{% endfor %}</span>
+      {% for a in card.apps %}{{ ac.chip(a) }} {% else %}<span class="badge">empty</span>{% endfor %}</span>
     {% elif card is not none %}<span class="muted">No card on the reader — put one on, it is detected automatically.</span>
     {% else %}<span class="muted">Looking for a card …</span>{% endif %}
     <span class="grow"></span>
@@ -44,7 +45,11 @@
         {% if c.hw_version %}<dt>Version</dt><dd>hardware {{ c.hw_version }} · software {{ c.sw_version or "—" }}</dd>{% endif %}
         {% if c.hw_storage %}<dt>Memory</dt><dd>{{ c.hw_storage }}{% if c.free_memory is not none %} · <b>{{ c.free_memory }} bytes free</b>{% endif %}</dd>{% endif %}
         {% if c.production %}<dt>Produced</dt><dd>{{ c.production }}{% if c.batch %} <span class="muted small">· batch {{ c.batch }}</span>{% endif %}</dd>{% endif %}
-        <dt>Applications</dt><dd>{% for a in card.aids %}<span class="badge mono">{{ a }}</span> {% else %}none{% endfor %}</dd>
+        <dt>Applications</dt><dd>
+          {% set mine = card.apps|selectattr("site")|selectattr("kind", "in", ["user", "admin"])|list %}
+          <div class="appchips">{% for a in card.apps %}{{ ac.chip(a, true) }}{% else %}none{% endfor %}</div>
+          {% if card.apps %}<div class="muted small">{{ mine|length }} of {{ card.apps|length }} yours{% if card.apps|length > mine|length %} · grey = other sites or systems{% endif %} · click for details</div>{% endif %}
+        </dd>
         {% if c.picc_key_type %}<dt>Card master key</dt><dd>{{ c.picc_key_type }}{% for r, v in c.picc_rights %}<div class="small muted">{{ r }}: {{ v }}</div>{% endfor %}</dd>{% endif %}
         <dt>RF</dt><dd class="small"><span class="mono">ATQA {{ c.atqa or "—" }} · SAK {{ c.sak or "—" }}</span>{% if c.ats %}<div class="mono">ATS {{ c.ats }}</div>{% endif %}</dd>
       </dl>
@@ -89,7 +94,8 @@
                  hx-get="{{ base }}/people" hx-trigger="input changed delay:200ms, search" hx-target="#people-hits" hx-include="#pick-site, #card-uid"></div>
       </div>
       <input type="hidden" id="card-uid" name="uid" value="{{ card.uid }}">
-      <p class="muted small">Click a person to see what writing their card does. Who needs a card is listed first.</p>
+      <p class="muted small">Click a person to see what writing their card does. Who needs a card is listed first.
+        {% set mo = modes.get(sel_site.id) %}{% if mo %}This site writes <b>{{ "open cards" if mo.mode == "open" else "into shared-card slot " ~ mo.slot }}</b> (<a href="/t/{{ tenant.slug }}/s/{{ sel_site.id }}#cards">change</a>).{% endif %}</p>
       <div id="people-hits" class="picklist scroll">{% include "reader/people.html" %}</div>
     </div>
     {% endif %}
@@ -140,6 +146,13 @@
           <input type="hidden" name="uid" value="{{ card.uid }}"><button class="danger">Erase card</button></form>
       </div>
       <p class="muted small">Dev cards with the factory card master key. Erasing is the only action that formats a card.</p>
+      {% if card_owner and ctx.can("members.manage") %}
+      <form hx-post="{{ base }}/prepare" hx-target="#station" data-busy="Preparing the card for shared use — keep it on the reader" class="row">
+        <input type="hidden" name="uid" value="{{ card.uid }}">
+        <button class="secondary">Prepare this card for shared use (DAM)</button>
+        <span class="muted small">once per card: afterwards only the slots you granted can add applications. Needs DESFire EV2/EV3. Applications already on the card stay.</span>
+      </form>
+      {% endif %}
     </details>
     {% endif %}
     {% endif %}

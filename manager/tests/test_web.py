@@ -193,3 +193,38 @@ def test_manager_card_bytes_match_golden(admin, hospital):
         assert job["payload"]["file0"][:24] == g["file0"][:24], p["name"]          # all but issued_at
         n = len(job["payload"]["file1"])
         assert job["payload"]["file1"] == g["file1"][:n] and set(g["file1"][n:]) <= {"0"}, p["name"]
+
+
+def test_two_installations_on_one_host_keep_separate_sessions(tmp_path):
+    """127.0.0.1:8243 and :8250 share browser cookies (cookies ignore the port)."""
+    from fastapi.testclient import TestClient
+    from ocmanager.app import create_app
+    from ocmanager.config import Settings
+    a = create_app(Settings(data_dir=tmp_path / "a"))
+    b = create_app(Settings(data_dir=tmp_path / "b"))
+    assert a.state.cookie_name != b.state.cookie_name
+    for app in (a, b):
+        make_user(app, "alice")
+    ba, bb = Browser(a).login("alice"), Browser(b).login("alice")
+    bb.c.cookies.update(ba.c.cookies)          # the browser holds both cookies for the same host
+    ba.c.cookies.update(bb.c.cookies)
+    assert ba.get("/account").status_code == 200 and bb.get("/account").status_code == 200
+    assert ba.post("/account/tokens", {"name": "x", "days": "1"}).status_code == 200   # CSRF still valid
+
+
+def test_number_inputs_accept_their_own_default():
+    """The browser refuses a value that is not min + k*step (bug: min 0.1, step 0.5, value 2)."""
+    import re
+    from decimal import Decimal
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "src" / "ocmanager" / "web" / "templates"
+    checked = 0
+    for f in root.rglob("*.html"):
+        for tag in re.findall(r"<input[^>]*type=\"number\"[^>]*>", f.read_text()):
+            a = dict(re.findall(r'(\w+)="([^"{}]*)"', tag))
+            if "value" not in a or "{" in tag.split("value=")[1][:3] or a.get("step") in (None, "any"):
+                continue
+            v, lo, st = Decimal(a["value"]), Decimal(a.get("min", "0")), Decimal(a["step"])
+            assert (v - lo) % st == 0, f"{f.name}: {tag}"
+            checked += 1
+    assert checked >= 5

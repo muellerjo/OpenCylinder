@@ -1,0 +1,110 @@
+{# What is on the card — one panel per application, one line per fact. #}
+{% macro yes(ok, good, bad) %}<span class="badge {{ 'ok' if ok else 'bad' }}">{{ good if ok else bad }}</span>{% endmacro %}
+{% macro problems(a) %}{% for p in a.problems %}<div class="flash {{ 'error' if 'BLACKLISTED' in p or 'NOT' in p or 'expired' in p or 'other keys' in p or 'different card' in p else 'warn' }}">{{ p }}</div>{% endfor %}{% endmacro %}
+{% macro lockline(a, device) %}{% if a.lock %}<a href="/t/{{ tenant.slug }}/s/{{ a.lock.site_id }}/locks/{{ a.lock.id }}">{{ a.lock.label or a.lock.device_id }}</a> <span class="muted small mono">{{ device }}</span> · {{ a.lock.state }}{% if a.lock.door_number %} · door {{ a.lock.door_number }}{% endif %}{% else %}<span class="mono">{{ device }}</span> <span class="muted small">(not in your lock registry)</span>{% endif %}{% endmacro %}
+{% macro bundle_facts(a, tz) %}{% set b = a.bundle %}{% set c = b.checks %}
+  <dt>Signature</dt><dd>{% if c.signature is none %}<span class="badge bad">not one of your sites</span>{% else %}{{ yes(c.signature, "valid", "INVALID — locks refuse it") }}{% endif %}</dd>
+  <dt>Sequence</dt><dd><span class="mono">{{ b.sequence }}</span> {% if c.stale %}<span class="badge warn">stale — newest is {{ c.newest }}</span>{% elif c.newest is not none %}<span class="badge ok">current</span>{% endif %}</dd>
+  <dt>Issued</dt><dd>{{ b.issued_at|local(tz) }}</dd>
+  <dt>Valid until</dt><dd>{{ b.valid_until|local(tz) }} {{ yes(not c.expired, "valid", "expired") }}</dd>
+{% endmacro %}
+{% macro records(a) %}{% set names = a.names if a.names is defined else none %}{% set people = a.people if a.people is defined else none %}
+  {% for r in a.bundle.records %}
+  <dt>{{ r.name|capitalize }}</dt><dd>
+    {% if r.entries is defined %}{% for e in r.entries %}<span class="badge">{{ e.credential_id }}{% if people and people.get(e.credential_id) %} · {{ people[e.credential_id] }}{% endif %}</span> {% else %}<span class="muted">empty list</span>{% endfor %}
+    {% elif r.profiles is defined %}{% for p in r.profiles %}<div class="small">{{ p.id }}{% if names %} · {{ names.profile.get(p.id, "?") }}{% endif %} — {{ p.days|join(" ") }} {{ p.intervals|join(", ") }}</div>{% else %}<span class="muted">none</span>{% endfor %}
+    {% elif r.tz is defined %}<code>{{ r.tz }}</code>
+    {% elif r.door is defined %}door {{ r.door }}{% if names %} · {{ names.door.get(r.door, "?") }}{% endif %} · zones {{ r.zones|join(", ") or "—" }}
+    {% elif r.type == 48 %}<span class="muted">door, zones and site keys — encrypted, only the target lock can read them</span>
+    {% else %}<span class="muted">{{ r.length }} bytes</span>{% endif %}</dd>
+  {% endfor %}
+{% endmacro %}
+
+{% macro files_and_raw(a) %}
+  {% if a.files or a.raw %}
+  <details class="raw"><summary>Files and raw data</summary>
+    {% if a.files %}
+    <table class="small">
+      <thead><tr><th>File</th><th>Type</th><th>Comm.</th><th>Rights (read / write / r+w / change)</th><th>Size</th></tr></thead>
+      <tbody>{% for f in a.files %}<tr><td class="mono">{{ f.fid }}</td><td>{{ f.type }}</td><td>{{ f.mode }}</td><td class="mono">{{ f.rights }}</td><td>{{ f.settings }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% endif %}
+    {% for label, data in a.raw %}<label>{{ label }} · {{ data|length }} bytes</label><pre class="hex">{{ data|hexdump }}</pre>{% endfor %}
+    {% if not a.raw %}<p class="muted small">File contents need this site's keys.</p>{% endif %}
+  </details>
+  {% endif %}
+{% endmacro %}
+
+{% for a in card.apps %}
+{% set tz = a.site.timezone if a.site else none %}
+<div class="panel">
+  {% if a.kind == "user" %}
+    <div class="spread"><h3 class="mt0">User card · {{ a.site.name }} <span class="muted mono small">{{ a.aid }}</span></h3>
+      {% if a.problems %}<span class="badge bad">check</span>{% else %}<span class="badge ok">up to date</span>{% endif %}</div>
+    {{ problems(a) }}
+    {% if a.header is defined %}{% set h = a.header %}
+    <dl class="facts">
+      <dt>Holder</dt><dd>{% if a.person %}<a href="/t/{{ tenant.slug }}/s/{{ a.site.id }}/people/{{ a.person.id }}"><b>{{ a.person.name }}</b></a>{% else %}<b>unknown</b> <span class="muted small">(credential not in the manager)</span>{% endif %}</dd>
+      <dt>Credential</dt><dd><span class="mono">{{ h.credential_id }}</span>{% if a.credential %} {% set st = a.credential.status %}<span class="badge {{ 'ok' if st == 'active' else 'bad' }}">{{ st }}</span>{% endif %}</dd>
+      <dt>Valid until</dt><dd>{% if h.valid_until %}{{ a.valid_until|local(tz) }} {{ yes(not a.expired, "valid", "expired") }}{% else %}no expiry{% endif %}</dd>
+      <dt>Written</dt><dd>{{ a.issued_at|local(tz) }}</dd>
+      <dt>Up to date</dt><dd>{% if a.credential and a.credential.status == "active" %}{{ yes(not a.outdated, "matches the manager", "rights or expiry changed since — update the card") }}{% else %}<span class="muted">—</span>{% endif %}</dd>
+      <dt>Card UID</dt><dd>{% if a.uid_matches is none %}<span class="muted">not recorded yet</span>{% else %}{{ yes(a.uid_matches, "the recorded card", "a different card than recorded") }}{% endif %}</dd>
+      <dt>Rights</dt><dd>{% for e in a.entries %}<div>{{ e.kind }} {{ e.target }} · {{ a.names[e.kind].get(e.target, "? unknown") }} <span class="muted small">{{ (a.names.profile.get(e.profile, "?") ~ " (profile " ~ e.profile ~ ")") if e.profile else "always" }}</span></div>{% else %}<span class="muted">none</span>{% endfor %}</dd>
+      <dt>Opens now</dt><dd>{% for d in a.opens %}<span class="badge ok">{{ d.number }} {{ d.name }}</span> {% else %}<span class="muted">no door{% if a.refusal %} — {{ a.refusal }}{% endif %}</span>{% endfor %}</dd>
+    </dl>
+    {% if a.person and ctx.can("cards.issue") %}
+      <form hx-post="/t/{{ tenant.slug }}/reader/plan-user" hx-target="#station" class="row" data-busy="Reading the card …">
+        <input type="hidden" name="site" value="{{ a.site.id }}"><input type="hidden" name="person" value="{{ a.person.id }}">
+        <button class="{{ '' if a.outdated else 'secondary' }}">{{ "Update this card" if a.outdated else "Write again" }}</button>
+      </form>
+    {% endif %}
+    {% endif %}
+
+  {% elif a.kind == "admin" %}
+    <div class="spread"><h3 class="mt0">Admin card · {{ a.site.name }} <span class="muted mono small">{{ a.aid }}</span></h3>
+      {% if a.problems %}<span class="badge bad">check</span>{% else %}<span class="badge ok">valid</span>{% endif %}</div>
+    {{ problems(a) }}
+    {% if a.bundle %}
+    <dl class="facts">
+      <dt>For</dt><dd>{% if a.bundle.target_device %}one lock: {{ lockline(a, a.bundle.target_device) }}{% else %}every lock of the site{% endif %}</dd>
+      <dt>Actions</dt><dd>{{ a.admin_header.actions|join(", ") }}</dd>
+      {{ bundle_facts(a, tz) }}
+      {{ records(a) }}
+    </dl>
+    {% endif %}
+
+  {% elif a.kind == "commissioning" %}
+    <div class="spread"><h3 class="mt0">Commissioning card <span class="muted mono small">{{ a.aid }}</span></h3>
+      {% if a.problems %}<span class="badge bad">check</span>{% else %}<span class="badge ok">valid</span>{% endif %}</div>
+    {{ problems(a) }}
+    {% if a.bundle %}
+    <dl class="facts">
+      <dt>Site</dt><dd>{{ a.site.name if a.site else a.bundle.site_aid }}</dd>
+      <dt>For lock</dt><dd>{{ lockline(a, a.bundle.target_device) }}</dd>
+      {{ bundle_facts(a, tz) }}
+      {{ records(a) }}
+    </dl>
+    {% endif %}
+
+  {% elif a.kind == "identify" %}
+    <h3 class="mt0">Identify card <span class="muted mono small">{{ a.aid }}</span></h3>
+    {{ problems(a) }}
+    {% if a.identity %}{% set i = a.identity %}
+    <dl class="facts">
+      <dt>Written by lock</dt><dd>{{ lockline(a, i.device_id) }}</dd>
+      <dt>Lock state</dt><dd>{{ i.state }}</dd>
+      {% if i.state == "OWNED" %}<dt>Site</dt><dd>{{ a.site.name if a.site else i.site_aid }}</dd><dt>Door</dt><dd>{{ i.door }}</dd>{% endif %}
+      <dt>Firmware</dt><dd>{{ i.firmware }}</dd>
+      <dt>QR text</dt><dd><code id="qr-{{ loop.index }}">{{ i.qr }}</code> <button type="button" class="secondary" data-copy="#qr-{{ loop.index }}">Copy</button></dd>
+    </dl>
+    {% if not a.lock %}<p class="muted small">Not in your registry — register it on a site's Locks page with this QR text.</p>{% endif %}
+    {% endif %}
+
+  {% else %}
+    <h3 class="mt0">Other application <span class="mono">{{ a.aid }}</span></h3>
+    <p class="muted small">Not one of your sites — another site, another system, or someone else's DAM slot.</p>
+  {% endif %}
+{{ files_and_raw(a) }}
+</div>
+{% endfor %}

@@ -1,0 +1,148 @@
+{% set present = card and card.present %}
+{% set base = "/t/" ~ tenant.slug ~ "/reader" %}
+{# what the poller / "Read again" send along, so a pre-selection survives a re-read #}
+<form id="station-prefill" class="hidden" hx-post="{{ base }}/read" hx-target="#station">
+  {% for k, v in prefill.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+</form>
+<div class="statusbar panel" data-uid="{{ card.uid if present else '' }}" data-read="{{ 'yes' if card is not none else 'no' }}">
+  {% if not ready %}
+    <span class="badge bad">no reader</span>
+    <span class="small">Install the Proxmark3 client in <code>~/proxmark3</code> (found automatically) or start with <code>OCM_PM3_PATH=…</code>.</span>
+  {% else %}
+    <span class="badge ok">Proxmark3</span>
+    {% if present %}<span>Card <b class="mono">{{ card.uid }}</b> <span class="muted small">{{ card.type }}</span>
+      {% for a in card.aids %}<span class="badge mono">{{ a }}</span> {% else %}<span class="badge">empty</span>{% endfor %}</span>
+    {% elif card is not none %}<span class="muted">No card on the reader — put one on, it is detected automatically.</span>
+    {% else %}<span class="muted">Looking for a card …</span>{% endif %}
+    <span class="grow"></span>
+    <label class="checks small"><input type="checkbox" id="auto-detect" checked> detect cards</label>
+    <button class="secondary" hx-post="{{ base }}/read" hx-target="#station" hx-include="#station-prefill" data-busy="Reading the card …">Read again</button>
+  {% endif %}
+  <span class="busy muted small">working …</span>
+</div>
+
+{% if banner %}
+<div class="banner {{ 'ok' if banner.ok else 'bad' }}">
+  <b>{{ "✓" if banner.ok else "✗" }} {{ banner.message }}</b>
+  <details><summary>{{ banner.results|length }} steps</summary><ol class="steps small">
+    {% for r in banner.results %}<li class="{{ 'step-ok' if r.ok else 'step-bad' }}">{{ "✓" if r.ok else "✗" }} {{ r.desc }}{% if not r.ok %}<pre>{{ r.out }}</pre>{% endif %}</li>{% endfor %}</ol></details>
+</div>
+{% endif %}
+{% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+
+{% if ready %}
+<div class="station-grid">
+  <section>
+    <h2 class="mt0">On this card</h2>
+    {% if present %}{% set c = card.chip %}
+    <div class="panel">
+      <div class="spread"><h3 class="mt0">Chip</h3>
+        {% if c.originality %}<span class="badge {{ 'ok' if 'success' in c.originality else 'bad' }}" title="NXP originality signature">{{ "genuine NXP chip" if 'success' in c.originality else "originality check: " ~ c.originality }}</span>{% endif %}</div>
+      <dl class="facts">
+        <dt>UID</dt><dd class="mono">{{ card.uid }} <span class="muted small">7 bytes{% if c.manufacturer %} · {{ c.manufacturer }}{% endif %}</span></dd>
+        <dt>Type</dt><dd>{{ (c.types|join(", ")) or card.type or "—" }}{% if c.product %} <span class="muted small">· {{ c.product }}</span>{% endif %}</dd>
+        {% if c.hw_version %}<dt>Version</dt><dd>hardware {{ c.hw_version }} · software {{ c.sw_version or "—" }}</dd>{% endif %}
+        {% if c.hw_storage %}<dt>Memory</dt><dd>{{ c.hw_storage }}{% if c.free_memory is not none %} · <b>{{ c.free_memory }} bytes free</b>{% endif %}</dd>{% endif %}
+        {% if c.production %}<dt>Produced</dt><dd>{{ c.production }}{% if c.batch %} <span class="muted small">· batch {{ c.batch }}</span>{% endif %}</dd>{% endif %}
+        <dt>Applications</dt><dd>{% for a in card.aids %}<span class="badge mono">{{ a }}</span> {% else %}none{% endfor %}</dd>
+        {% if c.picc_key_type %}<dt>Card master key</dt><dd>{{ c.picc_key_type }}{% for r, v in c.picc_rights %}<div class="small muted">{{ r }}: {{ v }}</div>{% endfor %}</dd>{% endif %}
+        <dt>RF</dt><dd class="small"><span class="mono">ATQA {{ c.atqa or "—" }} · SAK {{ c.sak or "—" }}</span>{% if c.ats %}<div class="mono">ATS {{ c.ats }}</div>{% endif %}</dd>
+      </dl>
+      <details class="raw"><summary>Raw reader output</summary><pre class="hex">{{ card.raw_info }}</pre></details>
+    </div>{% if card.apps %}{% include "reader/card.html" %}{% else %}<div class="panel muted">Empty card — no applications. Write something on the right.</div>{% endif %}
+    {% else %}<div class="panel muted">Put a card on the Proxmark3.</div>{% endif %}
+  </section>
+
+  <section>
+    <h2 class="mt0">Write</h2>
+    {% if not present %}<div class="panel muted">Writing starts when a card is on the reader.</div>
+    {% else %}
+
+    {% if plan %}
+    <div class="panel plan">
+      <h3 class="mt0">{{ plan.person.name }} → this card</h3>
+      {% if plan.blocked %}<div class="flash error">{{ plan.blocked }}</div>{% endif %}
+      {% for w in plan.warnings %}<div class="flash warn">{{ w }}</div>{% endfor %}
+      <ul class="small">{% for n in plan.notes %}<li>{{ n }}</li>{% endfor %}
+        <li>{{ plan.site.name }} · {{ (plan.entries or [])|length }} rights{% if plan.person.valid_until %} · valid until {{ plan.person.valid_until.strftime("%Y-%m-%d") }}{% endif %}</li></ul>
+      {% if not plan.blocked %}
+      <form hx-post="{{ base }}/write-user" hx-target="#station" class="row" data-busy="Writing {{ plan.person.name }}'s card — keep the card on the reader">
+        <input type="hidden" name="site" value="{{ plan.site.id }}"><input type="hidden" name="person" value="{{ plan.person.id }}">
+        <input type="hidden" name="uid" value="{{ plan.uid }}">
+        {% if plan.needs_replace %}<input type="hidden" name="replace" value="1">{% endif %}
+        <button class="big">{{ "Replace old card and write" if plan.needs_replace else "Write " ~ plan.person.name ~ "'s card" }}</button>
+        <button type="button" class="secondary" hx-post="{{ base }}/read" hx-target="#station" data-busy="Reading the card …">Cancel</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if ctx.can("cards.issue") %}
+    <div class="panel">
+      <h3 class="mt0">Person card</h3>
+      <div class="row">
+        {% if sites|length > 1 %}<div><label>Site</label><select name="site" id="pick-site"
+            hx-get="{{ base }}/people" hx-trigger="change" hx-target="#people-hits" hx-include="#who, #card-uid">{% for s in sites %}<option value="{{ s.id }}" {% if s.id == sel_site.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
+        {% else %}<input type="hidden" name="site" id="pick-site" value="{{ sel_site.id }}">{% endif %}
+        <div class="grow"><label for="who">Search name or card number</label>
+          <input id="who" name="q" type="search" autocomplete="off" placeholder="filter the list …"
+                 hx-get="{{ base }}/people" hx-trigger="input changed delay:200ms, search" hx-target="#people-hits" hx-include="#pick-site, #card-uid"></div>
+      </div>
+      <input type="hidden" id="card-uid" name="uid" value="{{ card.uid }}">
+      <p class="muted small">Click a person to see what writing their card does. Who needs a card is listed first.</p>
+      <div id="people-hits" class="picklist scroll">{% include "reader/people.html" %}</div>
+    </div>
+    {% endif %}
+
+    {% if ctx.can("bundles.issue") %}
+    <div class="panel {{ 'focus' if prefill.kind in ('maintenance', 'blacklist') }}">
+      <h3 class="mt0">Maintenance card <span class="muted small">for every lock of a site</span></h3>
+      <form hx-post="{{ base }}/write-admin" hx-target="#station" class="row" data-busy="Writing the maintenance card — keep the card on the reader">
+        <input type="hidden" name="uid" value="{{ card.uid }}">
+        <div><label>Site</label><select name="site">{% for s in sites %}<option value="{{ s.id }}" {% if s.id == sel_site.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
+        <div><label>Content</label><select name="kind"><option value="maintenance">time + blacklist + profiles</option><option value="blacklist" {% if prefill.kind == 'blacklist' %}selected{% endif %}>blacklist only</option></select></div>
+        <div><label>Valid days</label><input type="number" name="valid_days" value="2" step="0.5" min="0.5" max="30" class="w-num"></div>
+        {% if admin_warnings %}<label class="checks small"><input type="checkbox" name="on_user_card" value="1" data-enables="#write-maint"> put it on this user card anyway</label>{% endif %}
+        <button id="write-maint" {% if admin_warnings %}disabled title="tick “put it on this user card anyway” first"{% endif %}>Write maintenance card</button>
+      </form>
+      {% for w in admin_warnings %}<p class="muted small">⚠ {{ w }}</p>{% endfor %}
+    </div>
+    {% endif %}
+
+    {% if ctx.can("locks.manage") and ctx.can("bundles.issue") and locks %}
+    <div class="panel {{ 'focus' if prefill.lock }}">
+      <h3 class="mt0">Lock card <span class="muted small">for one lock</span></h3>
+      <form hx-post="{{ base }}/write-admin" hx-target="#station" data-busy="Writing the lock card — keep the card on the reader">
+        <input type="hidden" name="uid" value="{{ card.uid }}">
+        <div class="row">
+          <div class="grow"><label>Lock</label><select name="lock">{% for lk in locks %}<option value="{{ lk.id }}" {% if prefill.lock == lk.id|string %}selected{% endif %}>{{ site_of[lk.site_id].name }} · {{ lk.label or lk.device_id }} · {% if lk.door_number %}door {{ lk.door_number }} · {% endif %}{{ lk.state }}</option>{% endfor %}</select></div>
+          <div><label>Card</label><select name="kind">
+            {% for k, label in [("commissioning", "commission (blank lock)"), ("reassign", "reassign door / zones"), ("decommission", "decommission → blank")] %}<option value="{{ k }}" {% if prefill.kind == k %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+          <div><label>Door</label><select name="door"><option value="">— (decommission)</option>
+            {% for s in sites %}<optgroup label="{{ s.name }}">{% for d in s.doors %}<option value="{{ d.number }}" {% if prefill.door == d.number|string %}selected{% endif %}>{{ d.number }} · {{ d.name }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+        </div>
+        {% if admin_warnings %}<label class="checks small"><input type="checkbox" name="on_user_card" value="1" data-enables="#write-lock"> put it on this user card anyway</label>{% endif %}
+        <p><button id="write-lock" {% if admin_warnings %}disabled title="tick “put it on this user card anyway” first"{% endif %}>Write lock card</button></p>
+      </form>
+    </div>
+    {% endif %}
+
+    {% if ctx.can("cards.issue") %}
+    <details class="panel">
+      <summary>Card tools</summary>
+      <div class="row">
+        {% for a in card.apps %}
+        <form hx-post="{{ base }}/remove-app" hx-target="#station" data-confirm="Remove application {{ a.aid }} from this card?" data-busy="Removing {{ a.aid }} — keep the card on the reader">
+          <input type="hidden" name="uid" value="{{ card.uid }}"><input type="hidden" name="aid" value="{{ a.aid }}">
+          <button class="secondary">Remove {{ a.aid }} <span class="muted small">({{ a.kind }})</span></button></form>
+        {% endfor %}
+        <form hx-post="{{ base }}/erase" hx-target="#station" data-busy="Erasing the card — keep it on the reader" data-confirm="ERASE the whole card {{ card.uid }}? All applications{% if card.aids %} ({{ card.aids|join(', ') }}){% endif %} are deleted — also those of other sites.">
+          <input type="hidden" name="uid" value="{{ card.uid }}"><button class="danger">Erase card</button></form>
+      </div>
+      <p class="muted small">Dev cards with the factory card master key. Erasing is the only action that formats a card.</p>
+    </details>
+    {% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endif %}

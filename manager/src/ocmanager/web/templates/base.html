@@ -7,7 +7,7 @@
   <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "historyCacheSize": 0}'>
   <title>{% block title %}OpenCylinder Manager{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css">
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
@@ -15,7 +15,7 @@
 {% block body %}
 <div class="layout">
   <aside class="side">
-    <div class="brand"><span class="dot"></span> OpenCylinder</div>
+    <a class="brand" href="/" title="Start page"><span class="dot"></span> OpenCylinder</a>
     {% if tenants %}
       <h4>Tenant</h4>
       <select data-nav aria-label="Tenant">

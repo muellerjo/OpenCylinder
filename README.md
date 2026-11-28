@@ -14,12 +14,43 @@ components are optional additions ([`docs/online-architecture.md`](docs/online-a
 python3 manager/app.py        # then open http://127.0.0.1:8243
 ```
 
-On first start you choose a user and password and can load the fictional
-example hospital. Then click through doors, people, cards and locks, and see
-in the **access matrix** who opens which door at any time. It runs fully
-offline. More screenshots and details are in [`manager/`](manager/README.md).
+That's the whole installation. On first start you choose a user and password
+and can load a complete fictional example hospital with doors, people and
+roles to play with. Everything runs on your own computer: **no cloud, no
+account, no internet**.
 
-![OpenCylinder Manager — access matrix](manager/docs/screenshots/03-access-matrix.png)
+![OpenCylinder Manager: card station with a real card](manager/docs/screenshots/12-station.png)
+
+**What you get:**
+
+- 🪪 **Card station.**
+  - **Reading:** put a card on the Proxmark3 and the manager detects it by
+    itself. It shows the chip, the free memory, the genuine-NXP check and
+    every application on the card. A user card shows its holder, rights,
+    expiry, whether it is up to date or blacklisted, and the doors it opens
+    *right now*.
+  - **Writing:** pick a person and click **Write**. The card is written, read
+    back and verified in about 4 seconds, without erasing other sites'
+    applications.
+- 🧭 **Start page that tells you what to do next.** People still without a
+  card, locks waiting for confirmation, and locks that don't know the latest
+  blacklist yet. Each comes with a button to fix it.
+- 🔐 **Locks commissioned by you, not a vendor.** One card per lock, encrypted
+  to that lock's own key; maintenance cards carry the blacklist, time profiles
+  and time, signed by your site.
+- ▦ **Access matrix.** Who opens which door at any time, computed with the
+  lock's own decision logic on the real card bytes, before a single card is
+  written.
+- 🏢 **Multi-tenant and auditable.** Several organisations in one
+  installation, strictly separated. Roles (owner, admin, operator, auditor),
+  an audit log, API tokens. Site keys are sealed and never shown.
+
+| Start page | Access matrix |
+|---|---|
+| ![Start page](manager/docs/screenshots/00-start.png) | ![Access matrix](manager/docs/screenshots/03-access-matrix.png) |
+
+More in [`manager/`](manager/README.md). It was verified end to end on real
+hardware: every card from the manager, every answer from the lock.
 
 ## Why
 
@@ -192,7 +223,11 @@ involved, verified on the bench. Details live in the linked documents.
   3. user card → OPEN;
   4. maintenance card → blacklist applied;
   5. the same user card → DENY blacklisted.
-- [x] Card inspector ("Card on the reader"): decodes user, admin, commissioning and identify cards, including whether a card is out of date, blacklisted, stale or wrongly signed
+- [x] Start page: quick actions, "needs attention" (missing cards, unconfirmed locks, locks behind on blacklist/profiles), site overview, latest activity
+- [x] Card station: one page to read and write the card on the reader.
+  - Detects cards by itself and explains every card: out of date, blacklisted, stale or wrongly signed.
+  - Writes person, maintenance and lock cards in one reader session, without erasing other applications.
+  - Handles a reused card, a replaced lost card and a wrong card on the reader as explicit choices.
 - [ ] Encoder agent for server installations (encoder PC fetches card plans via the API)
 - [ ] DAM (several sites on one card) and identify-card read-out in the GUI
 - [ ] Database migrations (Alembic), backup/restore, OIDC login

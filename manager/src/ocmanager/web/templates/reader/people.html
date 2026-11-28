@@ -1,0 +1,9 @@
+{% for r in rows %}{% set p = r.person %}
+<button type="button" class="pick" data-busy="Reading the card to plan {{ p.name }}'s card …" hx-post="/t/{{ tenant.slug }}/reader/plan-user" hx-target="#station"
+        hx-vals='{"site": "{{ sel_site.id }}", "person": "{{ p.id }}"}'>
+  <span class="pick-name"><b>{{ p.name }}</b>
+    <span class="muted small">{% for ro in p.roles %}{{ ro.label }}{% if not loop.last %}, {% endif %}{% endfor %}</span></span>
+  <span class="mono small muted">{{ r.credential.number if r.credential else "" }}</span>
+  {% if uid and r.credential and r.credential.card_uid == uid %}<span class="badge ok">on this card</span>{% else %}<span class="badge {{ r.tone }}">{{ r.status }}</span>{% endif %}
+</button>
+{% else %}<p class="muted small">{{ "Nobody found for “" ~ q ~ "”." if q else "No people on this site yet." }}</p>{% endfor %}

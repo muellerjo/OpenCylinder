@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}{{ tenant.name }} · OpenCylinder Manager{% endblock %}
+{% block content %}
+{% set s0 = o.sites[0].site if o.sites else none %}
+{% set t = "/t/" ~ tenant.slug %}
+<div class="spread"><h1>{{ tenant.name }}</h1><span class="muted small">Hello {{ op.display_name or op.username }} · {{ ctx.role }}</span></div>
+
+<div class="tiles">
+  {% if "reader" in o.modules %}<a class="tile primary" href="{{ t }}/reader"><span class="tile-icon">◉</span><b>Card station</b><span>Read and write the card on the reader</span></a>{% endif %}
+  {% if s0 and "people" in o.modules %}<a class="tile" href="{{ t }}/s/{{ s0.id }}/people"><span class="tile-icon">＋</span><b>People</b><span>Add someone, change rights</span></a>{% endif %}
+  {% if s0 and "locks" in o.modules %}<a class="tile" href="{{ t }}/s/{{ s0.id }}/locks"><span class="tile-icon">⌂</span><b>Locks</b><span>Register and commission</span></a>{% endif %}
+  {% if s0 and "reader" in o.modules and ctx.can("bundles.issue") %}<a class="tile" href="{{ t }}/reader?site={{ s0.id }}&kind=maintenance"><span class="tile-icon">↻</span><b>Maintenance card</b><span>Blacklist, profiles, time to the locks</span></a>{% endif %}
+  {% if s0 and "access" in o.modules %}<a class="tile" href="{{ t }}/s/{{ s0.id }}/access"><span class="tile-icon">▦</span><b>Access matrix</b><span>Who opens which door, when</span></a>{% endif %}
+</div>
+
+<div class="start-grid">
+  <section>
+    <h2>Needs attention</h2>
+    {% for a in o.attention %}
+      <div class="attn {{ a.tone }}"><span class="dot-s"></span><span class="grow">{{ a.text }}</span><a class="btn secondary" href="{{ a.href }}">{{ a.action }}</a></div>
+    {% else %}
+      <div class="attn ok"><span class="dot-s"></span><span class="grow">All good — every card is written and the locks are up to date.</span></div>
+    {% endfor %}
+
+    <h2>Sites</h2>
+    {% for c in o.sites %}{% set s = c.site %}
+    <a class="panel site-card" href="{{ t }}/s/{{ s.id }}">
+      <div class="spread"><b>{{ s.name }}</b><span class="muted small mono">{{ s.aid }}{% if s.dev_keys %} · <span class="badge warn">dev keys</span>{% endif %}</span></div>
+      <div class="stats">
+        {% if c.people is defined %}<div><span class="stat">{{ c.people }}</span>people</div>
+          {% if c.written is defined %}<div><span class="stat">{{ c.written }}</span>cards written</div>
+          <div class="{{ 'warn' if c.need_card else '' }}"><span class="stat">{{ c.need_card }}</span>need a card</div>{% endif %}
+          <div class="{{ 'bad' if c.blacklist else '' }}"><span class="stat">{{ c.blacklist }}</span>blacklisted</div>{% endif %}
+        {% if c.locks is defined %}<div><span class="stat">{{ c.locks }}</span>locks{% if c.lock_states.owned %} · {{ c.lock_states.owned }} in use{% endif %}</div>{% endif %}
+        <div><span class="stat">{{ c.doors }}</span>doors · {{ c.zones }} zones</div>
+      </div>
+      {% if c.last_maintenance is defined %}<div class="muted small">Last maintenance card: {{ c.last_maintenance|local(s.timezone) if c.last_maintenance else "never" }}</div>{% endif %}
+    </a>
+    {% else %}<div class="panel muted">No sites yet. <a href="{{ t }}/sites">Create one</a>.</div>{% endfor %}
+  </section>
+
+  <section>
+    {% if o.recent %}
+    <h2>Latest activity</h2>
+    <div class="panel activity">
+      {% for e in o.recent %}<div class="act"><span class="muted small mono">{{ e.at|local(o.tz) }}</span><span>{{ e.operator_name }} · <b>{{ e.action }}</b> <span class="muted">{{ e.target }}</span></span></div>{% endfor %}
+      {% if ctx.can("audit.read") %}<a class="small" href="{{ t }}/audit">Full audit log →</a>{% endif %}
+    </div>
+    {% endif %}
+    <h2>How it fits together</h2>
+    <div class="panel small">
+      <ol class="howto">
+        <li><b>Sites</b> describe the building: doors, zones, time profiles.</li>
+        <li><b>People</b> get rights through roles; the <b>card station</b> writes their cards.</li>
+        <li><b>Locks</b> are commissioned once with a card made for exactly that lock.</li>
+        <li><b>Maintenance cards</b> carry blacklist, time profiles and time to the locks — no network.</li>
+      </ol>
+    </div>
+  </section>
+</div>
+{% endblock %}

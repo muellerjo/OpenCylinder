@@ -13,25 +13,37 @@
   <div class="panel"><h2 class="mt0">Confirm the tap</h2><p>Did the lock accept the card (beep / log)?</p>
     {{ m.post_button(base ~ "/locks/" ~ lk.id ~ "/confirm", "Yes — mark " ~ confirm[lk.state], "") }}</div>
   {% endif %}
+  {% if ctx.can("bundles.issue") and "reader" in modules %}
+  <div class="panel"><h2 class="mt0">Write a card for this lock</h2>
+    <div class="row">
+      {% if lk.state in ("registered", "factory", "commissioning") %}<a class="btn" href="/t/{{ tenant.slug }}/reader?site={{ site.id }}&lock={{ lk.id }}&kind=commissioning{% if lk.door_number %}&door={{ lk.door_number }}{% endif %}">Commissioning card</a>{% endif %}
+      {% if lk.state in ("owned", "commissioning") %}
+        <a class="btn secondary" href="/t/{{ tenant.slug }}/reader?site={{ site.id }}&lock={{ lk.id }}&kind=reassign&door={{ lk.door_number or '' }}">Reassignment card</a>
+        <a class="btn secondary" href="/t/{{ tenant.slug }}/reader?site={{ site.id }}&lock={{ lk.id }}&kind=decommission">Decommission card</a>
+      {% endif %}
+    </div>
+    <p class="muted small">Opens the card station with this lock selected. Below: prepare without a reader (Proxmark commands).</p>
+  </div>
+  {% endif %}
   {% if ctx.can("bundles.issue") and "cards" in modules %}
-  <div class="panel"><h2 class="mt0">Cards for this lock</h2>
+  <details class="panel"><summary>Prepare without a reader (Proxmark commands)</summary>
     {% if lk.state in ("registered", "factory", "commissioning") %}
     <form method="post" action="{{ base }}/cards/lock/{{ lk.id }}" class="row">{{ m.csrf_field() }}<input type="hidden" name="kind" value="commissioning">
       <div><label>Commission to door</label><select name="door" required>{% for d in site.doors %}<option value="{{ d.number }}" {% if d.number == lk.door_number %}selected{% endif %}>{{ d.number }} · {{ d.name }} (zones {{ d.zone_numbers }})</option>{% endfor %}</select></div>
-      <div><label>Card valid (days)</label><input type="number" name="valid_days" value="2" step="0.5" min="0.1" max="30" class="w-num"></div>
+      <div><label>Card valid (days)</label><input type="number" name="valid_days" value="2" step="0.5" min="0.5" max="30" class="w-num"></div>
       <button>Prepare commissioning card</button></form>
     <p class="muted small">Site keys are encrypted to this lock's public key — the card is useless for any other lock.</p>
     {% endif %}
     {% if lk.state in ("owned", "commissioning") %}
     <form method="post" action="{{ base }}/cards/lock/{{ lk.id }}" class="row">{{ m.csrf_field() }}<input type="hidden" name="kind" value="reassign">
       <div><label>Reassign to door (or same door, to refresh zones)</label><select name="door" required>{% for d in site.doors %}<option value="{{ d.number }}" {% if d.number == lk.door_number %}selected{% endif %}>{{ d.number }} · {{ d.name }} (zones {{ d.zone_numbers }})</option>{% endfor %}</select></div>
-      <div><label>Valid (days)</label><input type="number" name="valid_days" value="2" step="0.5" min="0.1" max="30" class="w-num"></div>
+      <div><label>Valid (days)</label><input type="number" name="valid_days" value="2" step="0.5" min="0.5" max="30" class="w-num"></div>
       <button class="secondary">Prepare reassignment card</button></form>
     <form method="post" action="{{ base }}/cards/lock/{{ lk.id }}" class="row" data-confirm="Prepare a DECOMMISSION card? Tapped on this lock it forgets the site and opens nothing until re-commissioned.">{{ m.csrf_field() }}<input type="hidden" name="kind" value="decommission">
-      <div><label>Valid (days)</label><input type="number" name="valid_days" value="1" step="0.5" min="0.1" max="30" class="w-num"></div>
+      <div><label>Valid (days)</label><input type="number" name="valid_days" value="1" step="0.5" min="0.5" max="30" class="w-num"></div>
       <button class="danger">Prepare decommission card</button></form>
     {% endif %}
-  </div>
+  </details>
   {% endif %}
   <div class="panel"><form method="post" action="{{ base }}/locks/{{ lk.id }}" class="row">{{ m.csrf_field() }}
     <div><label>Label</label><input name="label" value="{{ lk.label }}"></div><div><label>Note</label><input name="note" value="{{ lk.note }}" size="40"></div><button class="secondary">Save</button></form></div>

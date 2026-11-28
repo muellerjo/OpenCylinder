@@ -2,8 +2,11 @@
 {% block content %}
 {% set base = "/t/" ~ tenant.slug ~ "/s/" ~ site.id %}
 <div class="spread"><h1>{{ p.name }}</h1>
-{% if p.active_credential and ctx.can("cards.issue") and "cards" in modules %}
-  <form method="post" action="{{ base }}/cards/user/{{ p.id }}" class="inline">{{ m.csrf_field() }}<button>Issue card {{ p.active_credential.number }}</button></form>
+{% if ctx.can("cards.issue") and "reader" in modules %}
+  <div class="row">
+    <a class="btn" href="/t/{{ tenant.slug }}/reader?site={{ site.id }}&person={{ p.id }}">Write card on the reader</a>
+    {% if p.active_credential and "cards" in modules %}<form method="post" action="{{ base }}/cards/user/{{ p.id }}" class="inline">{{ m.csrf_field() }}<button class="secondary" title="for an encoder without reader connection">Proxmark commands only</button></form>{% endif %}
+  </div>
 {% endif %}</div>
 <p class="muted">{{ p.note }}</p>
 
@@ -27,7 +30,7 @@
   </table></div>
   {% if ctx.can("people.write") and not p.active_credential %}
   <form method="post" action="{{ base }}/people/{{ p.id }}/credentials" class="row">{{ m.csrf_field() }}
-    <div><label>Credential number (empty = next free)</label><input type="number" name="number" min="1" class="w-num"></div><button>New credential</button></form>
+    <div><label>Credential number (empty = next free; writing a card does this by itself)</label><input type="number" name="number" min="1" class="w-num"></div><button>New credential</button></form>
   {% endif %}
 </div>
 

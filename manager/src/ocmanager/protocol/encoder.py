@@ -102,6 +102,37 @@ def kdf_check_steps(aid: str, read_master_hex: str, kdf_input_hex: str) -> list[
     ]
 
 
+def create_app_step(aid: str) -> Step:
+    """Create the site application WITHOUT formatting — other applications stay
+    (factory-default card master key, which allows CreateApplication)."""
+    return Step(f"A2  create application {aid} with 3 AES keys",
+                f"hf mfdes createapp --aid {aid} --ks1 0B --dstalgo aes --numkeys 3")
+
+
+def user_update_steps(aid: str, file0: bytes, file1_full: bytes, k0: str, k1: str) -> list[Step]:
+    """Rewrite the record of an existing site application (keys and files stay).
+    file1_full = the whole access-list file, unused entries zero (spec)."""
+    a0, a1 = f"-n 0 -t aes -k {k0}", f"-n 1 -t aes -k {k1}"
+    return [
+        Step("B2  write header with issuer key",
+             f"hf mfdes write --aid {aid} {a0} -m encrypt --fid 00 -d {file0.hex().upper()}"),
+        Step("B2  write access list with issuer key",
+             f"hf mfdes write --aid {aid} {a0} -m encrypt --fid 01 -d {file1_full.hex().upper()}"),
+        Step("C1  read header with READ key (like a lock)",
+             f"hf mfdes read --aid {aid} {a1} -m encrypt --fid 00", verify=file0.hex().upper()),
+        Step("C1  read access list with READ key",
+             f"hf mfdes read --aid {aid} {a1} -m encrypt --fid 01", verify=file1_full.hex().upper()),
+    ]
+
+
+def delete_app_step(aid: str) -> Step:
+    return Step(f"delete application {aid}", f"hf mfdes deleteapp --aid {aid}")
+
+
+def format_step() -> Step:
+    return Step("format card (delete ALL applications)", "hf mfdes formatpicc")
+
+
 def card_keys(uid: bytes, aid: str, master0: bytes, master1: bytes) -> tuple[str, str]:
     """Per-card keys 0 and 1 (hex) — AN10922 with M = UID || AID (wire order)."""
     m = uid + bytes.fromhex(aid)[::-1]
@@ -175,8 +206,12 @@ UID_RE = re.compile(r"UID:\s*((?:[0-9A-Fa-f]{2}\s){6}[0-9A-Fa-f]{2})\b")
 
 def run_pm3(pm3: str, port: str | None, cmd: str, timeout: int = 60) -> str:
     argv = [pm3] + ([port] if port else []) + ["-c", cmd]
-    p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
-    return ANSI.sub("", p.stdout + p.stderr)
+    # ONE stream, in the order the client wrote it: the client prints errors on stderr.
+    # Appending stderr at the end would attach every error of a batch ("a; b; c") to the
+    # LAST command (bench finding 2026-11-28: an allowed "delete app" error failed the
+    # final read-back check).
+    p = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+    return ANSI.sub("", p.stdout)
 
 
 def looks_failed(out: str) -> bool:
@@ -240,3 +275,68 @@ def read_cmd(aid: str, fid: int, key_no: int | None = None, key_hex: str | None 
     auth = f"-n {key_no} -t aes -k {key_hex} -m encrypt" if key_hex else "--no-auth"
     ln = f" -l {length:06X}" if length else ""
     return f"hf mfdes read --aid {aid} {auth} --fid {fid:02X}{ln}"
+
+
+# ------------------------------------------------------------ parse client output
+
+def _val(out: str, label: str) -> str | None:
+    m = re.search(rf"{re.escape(label)}\s*:?\s*(.+)$", out, re.M)
+    return m.group(1).strip() if m else None
+
+
+def parse_14a(out: str) -> dict:
+    """ISO 14443-A data from `hf 14a info`."""
+    types = []
+    on = False
+    for line in out.splitlines():
+        if "Possible types" in line:
+            on = True
+            continue
+        if on:
+            if line.startswith("[+]    "):
+                types.append(line[3:].strip())
+            else:
+                on = False
+    uid = UID_RE.search(out)
+
+    def field(name):                       # "[+] ATQA: 03 44" — not the "---- ATS ----" headings
+        m = re.search(rf"^\[\+\]\s+{name}:\s*(.+)$", out, re.M)
+        return m.group(1).strip() if m else None
+    return {"uid": uid.group(1).replace(" ", "") if uid else None, "atqa": field("ATQA"),
+            "sak": field("SAK"), "ats": field("ATS"), "types": types,
+            "manufacturer": next((ln[3:].strip() for ln in out.splitlines()
+                                  if ln.startswith("[+]       ") and "SAK" not in ln), None)}
+
+
+def parse_mfdes_info(out: str) -> dict:
+    """DESFire data from `hf mfdes info` (version, memory, production, originality, PICC rights)."""
+    hw = out.split("Hardware Information")[-1].split("Software Information")[0] if "Hardware Information" in out else ""
+    sw = out.split("Software Information")[-1].split("Card capabilities")[0] if "Software Information" in out else ""
+    rights = [(m.group(1).strip(), m.group(2).strip()) for m in
+              re.finditer(r"\] (CMK [^:]+?)\s*:\s*(\w+)", out)]
+    free = re.search(r"free memory on card\.*\s*(\d+) bytes", out)
+    return {
+        "batch": _val(out, "Batch number"), "production": _val(out, "Production date"),
+        "product": _val(out, "Product type"),
+        "hw_version": _val(hw, "Version"), "hw_storage": _val(hw, "Storage size"), "hw_raw": _val(hw, "raw"),
+        "sw_version": _val(sw, "Version"), "sw_raw": _val(sw, "raw"),
+        "capabilities": next((ln.strip() for ln in out.split("Card capabilities")[-1].splitlines()[1:2]), None)
+        if "Card capabilities" in out else None,
+        "originality": _val(out, "Signature verification"),
+        "free_memory": int(free.group(1)) if free else None,
+        "picc_key_type": (re.search(r"Key type\.*\s*(\S+)", out) or [None, None])[1], "picc_rights": rights,
+        "applications": _val(out, "# applications."),
+    }
+
+
+def parse_lsfiles(out: str) -> list[dict]:
+    """Rows of `hf mfdes lsfiles`: id, type, comm mode, access rights, size."""
+    rows = []
+    for m in re.finditer(r"^\[\+\]\s+([0-9A-F]{2}) \|[^|]*\| ([^|]+?)\s*\| (\w+)\s*\| ([^|]+?)\s*\| (.+)$", out, re.M):
+        rows.append({"fid": m.group(1), "type": m.group(2), "mode": m.group(3), "rights": m.group(4),
+                     "settings": m.group(5).strip()})
+    return rows
+
+
+def lsfiles_cmd(aid: str) -> str:
+    return f"hf mfdes lsfiles --aid {aid} --no-auth"

@@ -48,7 +48,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.db.create_all()
 
     secret = settings.session_secret or load_or_create_key_file(settings.data_dir / "session.key", 32).hex()
-    app.add_middleware(SessionMiddleware, secret_key=secret, session_cookie="ocm_session",
+    # Cookies are per host, not per port: two installations on one PC (e.g. 127.0.0.1:8243
+    # and :8250) would overwrite each other's session. A name per installation avoids that.
+    import hashlib
+    app.state.cookie_name = "ocm_" + hashlib.sha256(secret.encode()).hexdigest()[:10]
+    app.add_middleware(SessionMiddleware, secret_key=secret, session_cookie=app.state.cookie_name,
                        max_age=settings.session_max_age, same_site="strict",
                        https_only=settings.secure_cookies)
 

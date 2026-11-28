@@ -74,6 +74,7 @@ def save_role(ctx: TenantContext, site: Site, data: RoleIn, role: AccessRole | N
         ctx.db.add(role)
     role.label = data.label
     role.entries = _entries(site, data.entries)
+    role.updated_at = datetime.now(timezone.utc)      # entries live in another table: stamp explicitly
     for p in role.people:
         card_entries(p)                       # raises if a holder's card would overflow
     ctx.audit("role.save", f"site {site.aid} role {data.key}",
@@ -116,6 +117,7 @@ def save_person(ctx: TenantContext, site: Site, data: PersonIn, person: Person |
     person.name, person.note, person.valid_until = data.name, data.note, data.valid_until
     person.roles = _roles_by_key(ctx, site, data.roles)
     person.extras = _entries(site, data.extras)
+    person.updated_at = datetime.now(timezone.utc)    # roles / extras change other tables: stamp explicitly
     card_entries(person)                      # raises if > 32 entries
     ctx.audit("person.save", f"site {site.aid} person {person.name}", roles=data.roles,
               valid_until=str(data.valid_until or ""))

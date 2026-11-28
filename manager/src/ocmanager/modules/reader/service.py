@@ -10,7 +10,11 @@ Anything else is listed as a foreign application (other sites, other systems).
 
 from __future__ import annotations
 
+import tempfile
+import threading
 import time
+from contextlib import contextmanager
+from pathlib import Path
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
@@ -30,6 +34,44 @@ from ..sites import service as S
 from ..sites.models import Site
 
 
+class ReaderBusy(Exception):
+    pass
+
+
+# One Proxmark3, many browser tabs / requests — and maybe several manager processes on one
+# PC (e.g. a bench instance next to the real one): never run two client sessions at once.
+PM3_LOCK = threading.Lock()
+LOCK_FILE = Path(tempfile.gettempdir()) / "opencylinder-pm3.lock"
+
+
+@contextmanager
+def _pm3_exclusive(blocking: bool, timeout: float = 120):
+    """Thread lock + an flock on a shared file (other processes)."""
+    if not PM3_LOCK.acquire(blocking=blocking, timeout=timeout if blocking else -1):
+        raise ReaderBusy()
+    f = None
+    try:
+        try:
+            import fcntl
+            f = open(LOCK_FILE, "a+")
+            deadline = time.monotonic() + (timeout if blocking else 0)
+            while True:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise ReaderBusy() from None
+                    time.sleep(0.1)
+        except ImportError:          # Windows: thread lock only
+            pass
+        yield
+    finally:
+        if f is not None:
+            f.close()                # releases the flock
+        PM3_LOCK.release()
+
+
 class Pm3Reader:
     """The Proxmark3 attached to this machine."""
 
@@ -37,7 +79,39 @@ class Pm3Reader:
         self.path, self.port = path, port
 
     def batch(self, cmds: list[str]) -> list[str]:
-        return E.run_pm3_batch(self.path, self.port, cmds)
+        try:
+            with _pm3_exclusive(blocking=True):
+                return E.run_pm3_batch(self.path, self.port, cmds)
+        except ReaderBusy:
+            raise HTTPException(503, "the reader is busy (another manager or tab is using it) — try again") from None
+
+    def presence(self) -> str | None:
+        """UID of the card in the field (cheap; skipped while a read/write runs)."""
+        with _pm3_exclusive(blocking=False):
+            m = E.UID_RE.search(E.run_pm3(self.path, self.port, "hf 14a info", timeout=20))
+            return m.group(1).replace(" ", "").upper() if m else None
+
+
+def presence(ctx: TenantContext) -> dict:
+    reader = get_reader(ctx)
+    try:
+        if hasattr(reader, "presence"):
+            uid = reader.presence()
+        else:
+            m = E.UID_RE.search(reader.batch(["hf 14a info"])[0])
+            uid = m.group(1).replace(" ", "").upper() if m else None
+    except ReaderBusy:
+        return {"busy": True}
+    return {"busy": False, "uid": uid}
+
+
+def execute(reader, steps) -> tuple[bool, list[dict]]:
+    """All steps in ONE client session; each step's output checked on its own."""
+    outs = reader.batch([s.cmd for s in steps])
+    results = [{"desc": s.desc, "ok": E.step_ok(s, o), "out": "\n".join(
+        ln for ln in o.splitlines() if ln.startswith("[") and "Session log" not in ln)[-1500:]}
+        for s, o in zip(steps, outs)]
+    return all(r["ok"] for r in results), results
 
 
 def get_reader(ctx: TenantContext):
@@ -63,7 +137,7 @@ def _card_type(info: str) -> str:
 
 def inspect(ctx: TenantContext) -> dict:
     reader = get_reader(ctx)
-    info, aids_out = reader.batch(["hf 14a info", "hf mfdes getaids"])
+    info, aids_out, des_out = (list(reader.batch(["hf 14a info", "hf mfdes getaids", "hf mfdes info"])) + [""] * 3)[:3]
     m = E.UID_RE.search(info)
     if not m:
         return {"present": False, "hint": "No card with a 7-byte UID on the reader (or a random-UID card)."}
@@ -100,33 +174,52 @@ def inspect(ctx: TenantContext) -> dict:
             plan.append(("identify", aid, None, [E.read_cmd(aid, 0)]))
         else:
             plan.append(("foreign", aid, None, []))
-    cmds = [c for p in plan for c in p[3]]
-    outs = iter(reader.batch(cmds) if cmds else [])
+    # every read + the file list of every application, in one reader session
+    cmds = [c for p in plan for c in p[3] + [E.lsfiles_cmd(p[1])]]
+    outs = iter(list(reader.batch(cmds) if cmds else []) + [""] * len(cmds))   # tolerate short answers
 
     apps = []
     for kind, aid, site, cs in plan:
         res = [next(outs) for _ in cs]
-        app = {"kind": kind, "aid": aid, "site": site, "problems": []}
+        files = E.parse_lsfiles(next(outs))
+        app = {"kind": kind, "aid": aid, "site": site, "problems": [], "files": files,
+               "raw": [(f"file {i:02X}", bytes.fromhex(E.data_hex(o))) for i, o in enumerate(res)
+                       if not E.looks_failed(o)]}
         if cs and any(E.looks_failed(o) for o in res):
             app["problems"].append("could not read it with this site's keys — the card was written with other "
                                    "keys (another installation, older dev keys) or was changed")
             apps.append(app)
             continue
         data = [bytes.fromhex(E.data_hex(o)) for o in res]
-        if kind == "user" and data:
-            app.update(_user(ctx, site, uid_hex, data[0], data[1], now))
-        elif kind == "admin" and data:
-            app.update(_admin(ctx, site, data[0], data[1], now))
-        elif kind == "commissioning":
-            app.update(_commissioning(ctx, sites, data[0], now))
-        elif kind == "identify":
-            app.update(_identify(ctx, sites, data[0]))
-        elif kind in ("user", "admin"):
-            app["problems"].append("this site has no keys in the manager")
+        if kind in ("user", "admin") and data and len(data[0]) < 16:
+            app["problems"].append("read incomplete (card moved, or the reader was busy) — read again")
+            apps.append(app)
+            continue
+        try:
+            if kind == "user" and data:
+                app.update(_user(ctx, site, uid_hex, data[0], data[1], now))
+            elif kind == "admin" and data:
+                app.update(_admin(ctx, site, data[0], data[1], now))
+            elif kind == "commissioning":
+                app.update(_commissioning(ctx, sites, data[0], now))
+            elif kind == "identify":
+                app.update(_identify(ctx, sites, data[0]))
+            elif kind in ("user", "admin"):
+                app["problems"].append("this site has no keys in the manager")
+        except Exception as e:  # noqa: BLE001 — one odd application must not break the whole read
+            app["problems"].append(f"could not decode this application ({e}) — read again")
         apps.append(app)
 
     ctx.audit("card.inspect", f"card {uid_hex}", aids=aids)
-    return {"present": True, "uid": uid_hex, "type": _card_type(info), "aids": aids, "apps": apps, "now": now}
+    chip = {**E.parse_14a(info), **E.parse_mfdes_info(des_out)}
+    return {"present": True, "uid": uid_hex, "type": _card_type(info), "aids": aids, "apps": apps, "now": now,
+            "chip": chip, "raw_info": _clean(info) + "\n" + _clean(des_out)}
+
+
+def _clean(out: str) -> str:
+    """Reader output for people: drop client noise, keep the data lines."""
+    return "\n".join(ln for ln in out.splitlines()
+                     if ln.strip() and not any(x in ln for x in ("Session log", "preferences.json", "Hint:")))
 
 
 def _keys(ctx, site):
@@ -149,6 +242,7 @@ def _user(ctx: TenantContext, site: Site, uid_hex: str, f0: bytes, f1: bytes, no
     cred = ctx.db.scalar(select(Credential).where(Credential.site_id == site.id,
                                                   Credential.number == h["credential_id"]))
     out["credential"], out["person"] = cred, cred.person if cred else None
+    out["uid_matches"] = None if cred is None or not cred.card_uid else cred.card_uid == uid_hex
     problems = []
     if cred is None:
         problems.append(f"credential {h['credential_id']} is not known on this site")
@@ -186,15 +280,20 @@ def _user(ctx: TenantContext, site: Site, uid_hex: str, f0: bytes, f1: bytes, no
 
 
 def _bundle_checks(ctx, site: Site | None, bundle: dict, now: int) -> list[str]:
+    """Problems as text; the same results as flags in bundle["checks"] for the page."""
     problems = []
+    checks = bundle["checks"] = {"signature": None, "expired": bundle["valid_until"] < now, "stale": False,
+                                 "newest": site.last_sequence if site else None}
     if site is None:
         return ["signed for a site that is not one of yours"]
     pub = S.management_public_key(ctx, site)
-    if not pub or not I.verify(bundle["raw"], bytes.fromhex(pub)):
+    checks["signature"] = bool(pub) and I.verify(bundle["raw"], bytes.fromhex(pub))
+    if not checks["signature"]:
         problems.append("signature does NOT match this site's management key — a lock will refuse it")
-    if bundle["valid_until"] < now:
+    if checks["expired"]:
         problems.append("expired — locks refuse it")
     if site.last_sequence and bundle["sequence"] < site.last_sequence:
+        checks["stale"] = True
         problems.append(f"older than the newest bundle issued for this site (sequence {site.last_sequence}) — "
                         "locks that saw a newer one ignore its blacklist / profile part")
     return problems

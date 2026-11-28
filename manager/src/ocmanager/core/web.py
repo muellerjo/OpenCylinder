@@ -14,6 +14,42 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 templates = Jinja2Templates(directory=[str(WEB / "templates")])
 
 
+def _local(dt, tz: str | None = None) -> str:
+    """datetime (or Unix seconds) -> 'YYYY-MM-DD HH:MM TZ' in the site's time zone."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    if not dt:
+        return "—"
+    if isinstance(dt, (int, float)):
+        dt = datetime.fromtimestamp(dt, timezone.utc)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    d = dt.astimezone(ZoneInfo(tz)) if tz else dt
+    return d.strftime("%Y-%m-%d %H:%M %Z")
+
+
+templates.env.filters["local"] = _local
+
+
+def _hexdump(data: bytes, width: int = 16) -> str:
+    """Offset | hex | ascii — like the reader shows it; trailing zero rows folded."""
+    if not data:
+        return "(empty)"
+    end = len(data.rstrip(b"\x00"))
+    shown = data[:max(width, -(-end // width) * width)]
+    lines = []
+    for i in range(0, len(shown), width):
+        chunk = shown[i:i + width]
+        asc = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+        lines.append(f"{i:04X}  {chunk.hex(' ').upper():<{width * 3}} {asc}")
+    if len(shown) < len(data):
+        lines.append(f"…     {len(data) - len(shown)} more bytes, all 00 (unused)")
+    return "\n".join(lines)
+
+
+templates.env.filters["hexdump"] = _hexdump
+
+
 def add_template_dir(path: Path):
     """Modules from other packages can ship their own templates."""
     templates.env.loader.searchpath.append(str(path))

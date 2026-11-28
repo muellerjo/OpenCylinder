@@ -21,7 +21,7 @@ from importlib.metadata import entry_points
 
 from fastapi import APIRouter
 
-BUILTIN = ["auth", "platform", "sites", "people", "locks", "cards", "access", "reader", "audit"]
+BUILTIN = ["auth", "platform", "home", "sites", "people", "locks", "cards", "access", "reader", "audit"]
 
 
 @dataclass
@@ -48,7 +48,7 @@ def load_modules(selection: str = "*") -> list[Module]:
     wanted = None if selection.strip() == "*" else {s.strip() for s in selection.split(",")}
     mods: list[Module] = []
     for name in BUILTIN:
-        if wanted is None or name in wanted or name in ("auth", "platform", "sites"):
+        if wanted is None or name in wanted or name in ("auth", "platform", "home", "sites"):
             mods.append(import_module(f"ocmanager.modules.{name}.module").MODULE)
     for ep in entry_points(group="ocmanager.modules"):
         if wanted is None or ep.name in wanted:

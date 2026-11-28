@@ -5,5 +5,5 @@ from .ui import router as ui
 
 MODULE = Module(
     name="cards", title="Card issuing (encoder)", api=api, ui=ui, requires=["sites", "people", "locks"],
-    nav=[NavItem("Cards & bundles", "/t/{tenant}/s/{site}/cards", "site", "site.read", 80)],
+    nav=[NavItem("Card history", "/t/{tenant}/s/{site}/cards", "site", "site.read", 80)],
 )

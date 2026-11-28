@@ -37,6 +37,9 @@ class FakeCard:
                 out.append(f"[+] --- AID list ( {len(self.apps)} found )\n[+] " + " ".join(self.apps))
             else:
                 m = re.match(r"hf mfdes read --aid (\w+) (?:-n 1 -t aes -k (\w+) -m encrypt|--no-auth) --fid (\w+)", c)
+                if m is None:                                       # commands this old fake does not know
+                    out.append("")
+                    continue
                 aid, key, fid = m.group(1), m.group(2), int(m.group(3), 16)
                 if self.keys.get(aid) != key:
                     out.append("[!] Authentication error")
@@ -51,7 +54,7 @@ def _job(admin, site, path, **json):
 
 def test_reader_page_without_reader(admin, hospital):
     admin.c.app.state.settings.pm3_path = None
-    assert "No reader on this machine" in admin.get("/t/hospital/reader").text
+    assert "no reader" in admin.get("/t/hospital/reader").text
 
 
 def test_inspect_user_card_written_by_the_gui(app, admin, hospital):
@@ -67,7 +70,7 @@ def test_inspect_user_card_written_by_the_gui(app, admin, hospital):
     assert a["problems"] == [] and a["credential_id"] == 2001
     assert a["opens_now"] == [1, 3, 4, 5, 12]                      # ward 1 nurse
     # HTML page via htmx
-    html = admin.c.post("/t/hospital/reader", headers={"HX-Request": "true", "X-CSRF-Token": admin.token}).text
+    html = admin.c.post("/t/hospital/reader/read", headers={"HX-Request": "true", "X-CSRF-Token": admin.token}).text
     assert "Sara Yilmaz" in html and "up to date" in html and "Ward 1 - ward door" in html
 
     # rights change -> card is out of date; blacklist -> flagged
@@ -140,3 +143,36 @@ def test_no_card(app, admin, hospital):
             return ["[-] iso14443a card select failed", ""]
     app.state.card_reader = Empty()
     assert admin.api("POST", "/t/hospital/reader/inspect").json()["present"] is False
+
+
+def test_pm3_output_keeps_stderr_in_order(monkeypatch):
+    """Errors (stderr) must stay with the command that caused them in a batch."""
+    import subprocess
+
+    from ocmanager.protocol import encoder as E
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen.update(kw)
+        out = ("[usb|script] pm3 --> hf mfdes deleteapp --aid 4F4341\n[!!] Desfire DeleteApplication command error\n"
+               "[usb|script] pm3 --> hf mfdes read --aid 4F4341\n[+] Read 2 bytes\n[=]   0/0x00 | 01 02 | ..\n")
+        return subprocess.CompletedProcess(argv, 0, stdout=out)
+    monkeypatch.setattr(E.subprocess, "run", fake_run)
+    outs = E.run_pm3_batch("pm3", None, ["hf mfdes deleteapp --aid 4F4341", "hf mfdes read --aid 4F4341"])
+    assert seen["stderr"] is subprocess.STDOUT
+    assert E.looks_failed(outs[0]) and not E.looks_failed(outs[1])
+
+
+def test_parse_reader_output_real_samples():
+    from ocmanager.protocol import encoder as E
+    info = ("[=] ---------- ISO14443-A Information ----------\n[+]  UID: 04 2E AE 32 A0 22 90   ( double )\n"
+            "[+] ATQA: 03 44\n[+]  SAK: 20 [1]\n[+]       NXP Semiconductors Germany\n[+] Possible types:\n"
+            "[+]    MIFARE DESFire EV3 \n[=] -------------------------- ATS -------------------\n"
+            "[+] ATS: 06 75 77 81 02 80 [ 02 F0 ]")
+    a = E.parse_14a(info)
+    assert (a["atqa"], a["sak"], a["ats"]) == ("03 44", "20 [1]", "06 75 77 81 02 80 [ 02 F0 ]")
+    assert a["types"] == ["MIFARE DESFire EV3"] and a["manufacturer"] == "NXP Semiconductors Germany"
+    d = E.parse_mfdes_info("[+] Key type... 2TDEA\n[+]    Available free memory on card... 2080 bytes\n"
+                           "[+] [.1..] CMK required for create/delete             : NO")
+    assert d["picc_key_type"] == "2TDEA" and d["free_memory"] == 2080
+    assert d["picc_rights"] == [("CMK required for create/delete", "NO")]

@@ -20,7 +20,7 @@ def _site_url(ctx, site, sub=""):
     return f"/t/{ctx.tenant.slug}/s/{site.id}{sub}"
 
 
-@router.get("/t/{tenant}")
+@router.get("/t/{tenant}/sites")
 def tenant_home(ctx: TenantContext = Depends(READ)):
     sites = S.list_sites(ctx)
     return page(ctx.request, "sites/tenant_home.html", ctx=ctx, site_list=sites)
@@ -30,7 +30,7 @@ def tenant_home(ctx: TenantContext = Depends(READ)):
 def site_create(f: dict = Depends(form_body), ctx: TenantContext = Depends(WRITE)):
     site, ok = attempt(ctx, ctx.request, lambda: S.create_site(ctx, SiteIn(**f)),
                        "Site created with freshly generated keys.")
-    return redirect(_site_url(ctx, site) if ok else f"/t/{ctx.tenant.slug}", ctx.request)
+    return redirect(_site_url(ctx, site) if ok else f"/t/{ctx.tenant.slug}/sites", ctx.request)
 
 
 @router.post("/t/{tenant}/sites/import")
@@ -40,12 +40,12 @@ def site_import(file: UploadFile = File(...), dev_pem: UploadFile | None = File(
         data = json.loads(file.file.read())
     except ValueError:
         flash(ctx.request, "not a JSON file", "error")
-        return redirect(f"/t/{ctx.tenant.slug}", ctx.request)
+        return redirect(f"/t/{ctx.tenant.slug}/sites", ctx.request)
     pem = dev_pem.file.read() if dev_pem and dev_pem.filename else None
     site, ok = attempt(ctx, ctx.request, lambda: S.import_site_json(ctx, data, pem),
                        "Site imported" + (" with the PUBLIC DEV TEST KEYS (bench only)." if pem
                                           else " with freshly generated keys."))
-    return redirect(_site_url(ctx, site) if ok else f"/t/{ctx.tenant.slug}", ctx.request)
+    return redirect(_site_url(ctx, site) if ok else f"/t/{ctx.tenant.slug}/sites", ctx.request)
 
 
 @router.get(SITE)
@@ -71,7 +71,7 @@ def site_delete(site_id: int, confirm: str = Form(""), ctx: TenantContext = Depe
         return redirect(_site_url(ctx, site), ctx.request)
     S.delete_site(ctx, site)
     flash(ctx.request, f"Site {site.name} deleted.")
-    return redirect(f"/t/{ctx.tenant.slug}", ctx.request)
+    return redirect(f"/t/{ctx.tenant.slug}/sites", ctx.request)
 
 
 @router.get(SITE + "/export.json")

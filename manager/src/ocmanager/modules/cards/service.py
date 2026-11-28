@@ -176,39 +176,36 @@ def cancel(ctx: TenantContext, site: Site, job: CardJob):
 # ------------------------------------------------------- local Proxmark3
 
 def pm3_available(ctx: TenantContext) -> bool:
-    return bool(ctx.request.app.state.settings.pm3_path)
+    st = ctx.request.app.state
+    return bool(st.settings.pm3_path or getattr(st, 'card_reader', None))
 
 
 def run_local(ctx: TenantContext, site: Site, job: CardJob, confirm_format: bool) -> tuple[bool, list[dict]]:
-    """Write the job with the Proxmark3 attached to THIS machine (local mode)."""
-    st = ctx.request.app.state.settings
-    if not st.pm3_path:
-        raise HTTPException(400, "no local encoder configured (OCM_PM3_PATH)")
+    """Write the job with the reader attached to THIS machine (local mode), all steps in one
+    reader session. (The card station does the same with more checks — preferred.)"""
+    from ..reader import service as R          # late import: reader builds on this module
     if job.status not in ("prepared", "failed"):
         raise HTTPException(409, f"job is {job.status}")
     if job.kind == "user" and not confirm_format:
         raise HTTPException(400, "writing a user card FORMATS the card — tick the confirmation")
+    reader = R.get_reader(ctx)
+    info, aids_out = reader.batch(["hf 14a info", "hf mfdes getaids"])
     uid = None
     if needs_uid(job):
-        m = E.UID_RE.search(E.run_pm3(st.pm3_path, st.pm3_port, "hf 14a info"))
+        m = E.UID_RE.search(info)
         if not m:
-            raise HTTPException(400, "no card with a fixed 7-byte UID on the Proxmark")
+            raise HTTPException(400, "no card with a fixed 7-byte UID on the reader")
         uid = m.group(1).replace(" ", "").upper()
+    aids = E.parse_aids(aids_out)
     exists = False
     if job.kind != "user":
-        aid = COMMISSIONING_AID if job.kind == "commissioning" else site.admin_aid
-        exists = aid in E.run_pm3(st.pm3_path, st.pm3_port, "hf mfdes getaids").upper()
-    results = []
-    for step in plan(ctx, site, job, uid, exists):
-        out = E.run_pm3(st.pm3_path, st.pm3_port, step.cmd)
-        ok = E.step_ok(step, out)
-        results.append({"desc": step.desc, "ok": ok,
-                        "out": "\n".join(ln for ln in out.splitlines()
-                                         if ln.startswith("[") and "Session log" not in ln)[-2000:]})
-        if not ok:
-            job.status = "failed"
-            job.log = "\n".join(f"{'ok ' if r['ok'] else 'ERR'} {r['desc']}" for r in results)
-            ctx.audit("card.failed", f"site {site.aid} job {job.id}", step=step.desc, uid=uid)
-            return False, results
+        exists = (COMMISSIONING_AID if job.kind == "commissioning" else site.admin_aid) in aids
+    ok, results = R.execute(reader, plan(ctx, site, job, uid, exists))
+    if not ok:
+        job.status = "failed"
+        job.log = "\n".join(f"{'ok ' if r['ok'] else 'ERR'} {r['desc']}" for r in results)
+        failed = next(r for r in results if not r["ok"])
+        ctx.audit("card.failed", f"site {site.aid} job {job.id}", step=failed["desc"], uid=uid)
+        return False, results
     mark_written(ctx, site, job, uid, "\n".join(f"ok  {r['desc']}" for r in results))
     return True, results

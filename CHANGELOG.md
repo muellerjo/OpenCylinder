@@ -8,6 +8,56 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
 ## [Unreleased]
 
 ### Added
+- manager: **card station** (`/t/<tenant>/reader`) replaces the separate inspector
+  and job pages for everyday work.
+  - It detects the card on the Proxmark3 by itself.
+  - Left: what the card holds. Right: write a person card, a maintenance card or
+    a lock card.
+  - A user card is created next to other applications, or updated in place;
+    only "Erase card" formats.
+  - Safety: a write is refused when the card on the reader changed. A card
+    reused for another person retires the old credential. Replacing a person's
+    other card blacklists it. An admin card on a user card needs an explicit
+    tick. A failed write rolls back every database change.
+  - All steps run in one reader session (about 4 s including read-back). Person,
+    lock and card-history pages link into the station with everything
+    pre-selected. Covered by tests against a simulated DESFire card
+    (`tests/fakecard.py`).
+- manager: card station: each fact on the card on its own line (holder,
+  credential + status, valid until, written, up to date, card UID, rights,
+  opens now; for admin / commissioning cards: target, signature, sequence,
+  issued, valid until, records), times in the site's local time. Write side:
+  list of everyone who can get a card, most urgent first ("needs a new
+  card", "no card yet", "card not written yet", "changed since written");
+  the search filters it; the person on the current card is marked.
+- manager: start page (`/t/<tenant>`, the OpenCylinder logo links to it).
+  - Quick actions.
+  - "Needs attention": people without a written card, locks waiting for
+    confirmation, locks that don't know the latest blacklist / profile changes
+    (changed after the last maintenance card), dev-key sites, empty sites.
+  - One card per site with counts; latest activity (changes only).
+  - The sites list moved to `/t/<tenant>/sites`.
+  - The blue ring is now the favicon (`static/favicon.svg`).
+- manager: card station: chip panel and raw data.
+  - The chip panel shows UID, type, hardware/software version, memory and free
+    bytes, production week and batch, the NXP originality check, card master
+    key settings, ATQA/SAK/ATS, and the full raw reader output.
+  - Each application also lists its files (type, communication mode, access
+    rights, size) and shows the raw bytes as a hex dump.
+- manager: card station: every read/write shows a progress box with a running
+  timer and locks the station until done; "Write maintenance / lock card" stays
+  visibly disabled until "put it on this user card anyway" is ticked.
+- manager: fix — the "valid days" fields rejected the default 2 (min 0.1 with
+  step 0.5); a test now checks every number field's default.
+- manager: the Proxmark3 is shared safely between several manager processes
+  on one PC (file lock), and one unreadable or truncated application no longer
+  breaks the whole card read.
+- manager: fix — Proxmark3 errors (stderr) are now kept in order with the
+  command that caused them; appended at the end, they made the last step of a
+  batch look failed (found on the bench).
+- manager: fix — each installation has its own session cookie, so two
+  managers on one PC (e.g. ports 8243 and 8250) no longer log each other out
+  (HTTP 403).
 - manager: card inspector "Card on the reader" (`/t/<tenant>/reader`, API
   `POST /api/v1/t/<tenant>/reader/inspect`). It reads the card on the Proxmark3
   in two batched client sessions and decodes user, admin, commissioning and

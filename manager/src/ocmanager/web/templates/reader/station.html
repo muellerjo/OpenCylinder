@@ -5,13 +5,13 @@
 <form id="station-prefill" class="hidden" hx-post="{{ base }}/read" hx-target="#station">
   {% for k, v in prefill.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
 </form>
-<div class="statusbar panel" data-uid="{{ card.uid if present else '' }}" data-read="{{ 'yes' if card is not none else 'no' }}">
+<div class="statusbar panel" data-uid="{{ card.seen_uid if present else '' }}" data-read="{{ 'yes' if card is not none else 'no' }}">
   {% if not ready %}
     <span class="badge bad">no reader</span>
     <span class="small">Install the Proxmark3 client in <code>~/proxmark3</code> (found automatically) or start with <code>OCM_PM3_PATH=…</code>.</span>
   {% else %}
     <span class="badge ok">Proxmark3</span>
-    {% if present %}<span>Card <b class="mono">{{ card.uid }}</b> <span class="muted small">{{ card.type }}</span>
+    {% if present %}<span>Card <b class="mono">{{ card.uid if card.uid_known else "with hidden UID" }}</b> <span class="muted small">{{ card.type }}</span>
       {% for a in card.apps %}{{ ac.chip(a) }} {% else %}<span class="badge">empty</span>{% endfor %}</span>
     {% elif card is not none %}<span class="muted">No card on the reader — put one on, it is detected automatically.</span>
     {% else %}<span class="muted">Looking for a card …</span>{% endif %}
@@ -40,11 +40,16 @@
       <div class="spread"><h3 class="mt0">Chip</h3>
         {% if c.originality %}<span class="badge {{ 'ok' if 'success' in c.originality else 'bad' }}" title="NXP originality signature">{{ "genuine NXP chip" if 'success' in c.originality else "originality check: " ~ c.originality }}</span>{% endif %}</div>
       <dl class="facts">
-        <dt>UID</dt><dd class="mono">{{ card.uid }} <span class="muted small">7 bytes{% if c.manufacturer %} · {{ c.manufacturer }}{% endif %}</span></dd>
+        <dt>UID</dt><dd>{% if card.random_uid %}<span class="badge ok">🎲 random UID</span> <span class="muted small">the card hides its UID — answers with a new random ID every time ({{ card.random_id }})</span>
+          <div class="mono">{% if card.uid_known %}{{ card.uid }} <span class="muted small">real UID, via one of your applications</span>{% else %}<span class="muted small">real UID unknown — none of your sites is on it yet</span>{% endif %}</div>
+          {% else %}<span class="mono">{{ card.uid }}</span> <span class="muted small">7 bytes{% if c.manufacturer %} · {{ c.manufacturer }}{% endif %}</span>{% endif %}</dd>
         <dt>Type</dt><dd>{{ (c.types|join(", ")) or card.type or "—" }}{% if c.product %} <span class="muted small">· {{ c.product }}</span>{% endif %}</dd>
         {% if c.hw_version %}<dt>Version</dt><dd>hardware {{ c.hw_version }} · software {{ c.sw_version or "—" }}</dd>{% endif %}
         {% if c.hw_storage %}<dt>Memory</dt><dd>{{ c.hw_storage }}{% if c.free_memory is not none %} · <b>{{ c.free_memory }} bytes free</b>{% endif %}</dd>{% endif %}
         {% if c.production %}<dt>Produced</dt><dd>{{ c.production }}{% if c.batch %} <span class="muted small">· batch {{ c.batch }}</span>{% endif %}</dd>{% endif %}
+        <dt>Protection</dt><dd>{% if card.protection == "pin" %}<span class="badge ok">🔒 holder's PIN</span> <span class="muted small">nobody can erase or take over the card without it</span>
+          {% elif card.protection == "open" %}<span class="badge warn">open</span> <span class="muted small">factory key — anyone with a reader can erase it</span>
+          {% else %}<span class="badge">🔒 closed</span> <span class="muted small">another system keeps this card closed — no application can be added without its card master key</span>{% endif %}</dd>
         <dt>Applications</dt><dd>
           {% set mine = card.apps|selectattr("site")|selectattr("kind", "in", ["user", "admin"])|list %}
           <div class="appchips">{% for a in card.apps %}{{ ac.chip(a, true) }}{% else %}none{% endfor %}</div>
@@ -71,12 +76,29 @@
       <ul class="small">{% for n in plan.notes %}<li>{{ n }}</li>{% endfor %}
         <li>{{ plan.site.name }} · {{ (plan.entries or [])|length }} rights{% if plan.person.valid_until %} · valid until {{ plan.person.valid_until.strftime("%Y-%m-%d") }}{% endif %}</li></ul>
       {% if not plan.blocked %}
-      <form hx-post="{{ base }}/write-user" hx-target="#station" class="row" data-busy="Writing {{ plan.person.name }}'s card — keep the card on the reader">
+      <form hx-post="{{ base }}/write-user" hx-target="#station" data-busy="Writing {{ plan.person.name }}'s card — keep the card on the reader">
         <input type="hidden" name="site" value="{{ plan.site.id }}"><input type="hidden" name="person" value="{{ plan.person.id }}">
         <input type="hidden" name="uid" value="{{ plan.uid }}">
         {% if plan.needs_replace %}<input type="hidden" name="replace" value="1">{% endif %}
+        {% if plan.needs_holder_pin %}
+        <div class="row"><div><label>Holder's PIN <span class="muted small">(reveals the hidden UID once)</span></label><input type="password" name="holder_pin" inputmode="numeric" autocomplete="off" required class="w-num"></div></div>
+        {% endif %}
+        {% if plan.offer_pin %}
+        <div class="pinchoice">
+          <label class="opt"><input type="radio" name="protect" value="pin" {% if plan.suggest_pin %}checked{% endif %}> <b>🔒 Protect the card with a PIN</b> <span class="badge ok">recommended</span>
+            <span class="muted small">— the holder chooses it; only needed to reset the card. Nobody can erase or take over the card without it.</span></label>
+          <div class="row pinfields">
+            <div><label>PIN (min. 6 digits)</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" minlength="6" pattern="[0-9]{6,}" class="w-num"></div>
+            <div><label>repeat</label><input type="password" name="pin2" inputmode="numeric" autocomplete="off" minlength="6" class="w-num"></div>
+          </div>
+          <label class="opt"><input type="radio" name="protect" value="open" {% if not plan.suggest_pin %}checked{% endif %}> <b>Leave the card open</b>
+            <span class="muted small">— no PIN; anyone with a reader can erase the card</span></label>
+        </div>
+        {% endif %}
+        <div class="row">
         <button class="big">{{ "Replace old card and write" if plan.needs_replace else "Write " ~ plan.person.name ~ "'s card" }}</button>
         <button type="button" class="secondary" hx-post="{{ base }}/read" hx-target="#station" data-busy="Reading the card …">Cancel</button>
+        </div>
       </form>
       {% endif %}
     </div>
@@ -95,7 +117,7 @@
       </div>
       <input type="hidden" id="card-uid" name="uid" value="{{ card.uid }}">
       <p class="muted small">Click a person to see what writing their card does. Who needs a card is listed first.
-        {% set mo = modes.get(sel_site.id) %}{% if mo %}This site writes <b>{{ "open cards" if mo.mode == "open" else "into shared-card slot " ~ mo.slot }}</b> (<a href="/t/{{ tenant.slug }}/s/{{ sel_site.id }}#cards">change</a>).{% endif %}</p>
+</p>
       <div id="people-hits" class="picklist scroll">{% include "reader/people.html" %}</div>
     </div>
     {% endif %}
@@ -137,21 +159,54 @@
     <details class="panel">
       <summary>Card tools</summary>
       <div class="row">
-        {% for a in card.apps %}
+        {% for a in card.apps if a.kind != "info" %}
         <form hx-post="{{ base }}/remove-app" hx-target="#station" data-confirm="Remove application {{ a.aid }} from this card?" data-busy="Removing {{ a.aid }} — keep the card on the reader">
           <input type="hidden" name="uid" value="{{ card.uid }}"><input type="hidden" name="aid" value="{{ a.aid }}">
           <button class="secondary">Remove {{ a.aid }} <span class="muted small">({{ a.kind }})</span></button></form>
         {% endfor %}
-        <form hx-post="{{ base }}/erase" hx-target="#station" data-busy="Erasing the card — keep it on the reader" data-confirm="ERASE the whole card {{ card.uid }}? All applications{% if card.aids %} ({{ card.aids|join(', ') }}){% endif %} are deleted — also those of other sites.">
-          <input type="hidden" name="uid" value="{{ card.uid }}"><button class="danger">Erase card</button></form>
+        {% if card.protection == "open" %}<form hx-post="{{ base }}/erase" hx-target="#station" data-busy="Erasing the card — keep it on the reader" data-confirm="ERASE the whole card {{ card.uid }}? All applications{% if card.aids %} ({{ card.aids|join(', ') }}){% endif %} are deleted — also those of other sites.">
+          <input type="hidden" name="uid" value="{{ card.uid }}"><button class="danger">Erase card</button></form>{% endif %}
       </div>
-      <p class="muted small">Dev cards with the factory card master key. Erasing is the only action that formats a card.</p>
-      {% if card_owner and ctx.can("members.manage") %}
-      <form hx-post="{{ base }}/prepare" hx-target="#station" data-busy="Preparing the card for shared use — keep it on the reader" class="row">
+      <p class="muted small">You can remove only your own applications. {% if card.protection == "pin" %}Erasing the whole card needs the holder's PIN.{% elif card.protection == "open" %}Erasing deletes ALL applications, also other organisations'.{% else %}Only the card's issuer can erase it.{% endif %}</p>
+      {% if card.protection == "open" %}
+      <form hx-post="{{ base }}/pin/protect" hx-target="#station" data-busy="Protecting the card with the PIN — keep it on the reader" class="row">
         <input type="hidden" name="uid" value="{{ card.uid }}">
-        <button class="secondary">Prepare this card for shared use (DAM)</button>
-        <span class="muted small">once per card: afterwards only the slots you granted can add applications. Needs DESFire EV2/EV3. Applications already on the card stay.</span>
+        <div><label>New PIN (6+ digits)</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required minlength="6" class="w-num"></div>
+        <div><label>repeat</label><input type="password" name="pin2" inputmode="numeric" autocomplete="off" required minlength="6" class="w-num"></div>
+        <button class="secondary">🔒 Protect this card with a PIN</button>
       </form>
+      {% elif card.protection == "pin" %}
+      <h4>With the holder's PIN</h4>
+      <form hx-post="{{ base }}/pin/change" hx-target="#station" data-busy="Changing the PIN — keep the card on the reader" class="row">
+        <input type="hidden" name="uid" value="{{ card.uid }}">
+        <div><label>PIN</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required class="w-num"></div>
+        <div><label>new PIN</label><input type="password" name="new" inputmode="numeric" autocomplete="off" required minlength="6" class="w-num"></div>
+        <div><label>repeat</label><input type="password" name="new2" inputmode="numeric" autocomplete="off" required minlength="6" class="w-num"></div>
+        <button class="secondary">Change PIN</button>
+      </form>
+      <form hx-post="{{ base }}/pin/remove" hx-target="#station" data-busy="Removing the PIN — keep the card on the reader" class="row"
+            data-confirm="Remove the PIN? The card becomes open — anyone with a reader could then erase it. Its applications stay.">
+        <input type="hidden" name="uid" value="{{ card.uid }}">
+        <div><label>PIN</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required class="w-num"></div>
+        <button class="secondary">Remove PIN (card becomes open)</button>
+      </form>
+      <form hx-post="{{ base }}/pin/reset" hx-target="#station" data-busy="Resetting the card — keep it on the reader" class="row"
+            data-confirm="RESET the card? ALL applications are deleted (also other organisations') and the PIN is removed.">
+        <input type="hidden" name="uid" value="{{ card.uid }}">
+        <div><label>PIN</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required class="w-num"></div>
+        <button class="danger">Reset card (empty, factory state)</button>
+      </form>
+      {% if not card.random_uid %}
+      <h4>Privacy: hide the card's UID <span class="badge warn">cannot be undone</span></h4>
+      <p class="small">With <b>random UID</b> the card answers every reader with a new random number, so nobody can recognise or track it by its UID. OpenCylinder locks and managers still find the real UID through their own application. <b>Irreversible</b> — even a reset keeps it. Other systems on the card that identify cards by their UID may stop recognising it. New organisations then need the holder's PIN once to add their site. Needs DESFire EV1 or newer.</p>
+      <form hx-post="{{ base }}/pin/random-uid" hx-target="#station" data-busy="Switching on random UID — keep the card on the reader" class="row"
+            data-confirm="Switch on random UID? This can NEVER be undone on this card.">
+        <input type="hidden" name="uid" value="{{ card.uid }}">
+        <div><label>PIN</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required class="w-num"></div>
+        <label class="opt small"><input type="checkbox" name="confirm" value="1" required> I understand this cannot be undone</label>
+        <button class="secondary">🎲 Switch on random UID</button>
+      </form>
+      {% endif %}
       {% endif %}
     </details>
     {% endif %}

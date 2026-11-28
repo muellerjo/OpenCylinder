@@ -1,9 +1,9 @@
 {# Clickable application chips: ours highlighted, OpenCylinder system apps outlined, foreign grey. #}
 {% macro chip(a, long=false) -%}
 {%- set ours = a.kind in ("user", "admin") and a.site -%}
-{%- set system = a.kind in ("commissioning", "identify") -%}
+{%- set system = a.kind in ("commissioning", "identify", "info") -%}
 {%- set what = {"user": "User card", "admin": "Admin card", "commissioning": "Commissioning",
-                "identify": "Identify", "foreign": "Other"}.get(a.kind, a.kind) -%}
+                "identify": "Identify", "info": "Card info (PIN)", "foreign": "Other"}.get(a.kind, a.kind) -%}
 <a class="appchip {{ 'ours' if ours else ('system' if system else 'foreign') }}{{ ' bad' if a.problems else '' }}"
    href="#app-{{ a.aid }}" title="{{ what }}{% if a.site %} · {{ a.site.name }}{% endif %}{% if a.problems %} — {{ a.problems|length }} issue(s){% endif %} · show details">
   <span class="mono">{{ a.aid }}</span>{% if long %} <span class="appchip-what">{{ what }}{% if ours %} · {{ a.site.name }}{% endif %}</span>{% endif %}

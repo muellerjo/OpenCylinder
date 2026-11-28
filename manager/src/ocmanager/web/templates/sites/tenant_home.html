@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% import "macros.html" as m with context %}
 {% block content %}
 <h1>{{ tenant.name }}</h1>
-<p class="muted">A site is one DESFire application (AID) with its own keys. Most tenants have one; several sites can share a card (DAM).</p>
+<p class="muted">A site is one DESFire application (AID) with its own keys. Most tenants have one; several sites — and other organisations — can share one card.</p>
 <div class="grid">
 {% for s in site_list %}
   <a class="panel" href="/t/{{ tenant.slug }}/s/{{ s.id }}">

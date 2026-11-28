@@ -24,6 +24,7 @@ from ...core.tenancy import TenantContext
 from ...protocol import bundle as B
 from ...protocol import card as C
 from ...protocol import encoder as E
+from ...protocol import holder as H
 from ...protocol import inspect as I
 from ...protocol.commissioning import AID as COMMISSIONING_AID
 from ...protocol.decision import OPEN, LockModel
@@ -88,8 +89,8 @@ class Pm3Reader:
     def presence(self) -> str | None:
         """UID of the card in the field (cheap; skipped while a read/write runs)."""
         with _pm3_exclusive(blocking=False):
-            m = E.UID_RE.search(E.run_pm3(self.path, self.port, "hf 14a info", timeout=20))
-            return m.group(1).replace(" ", "").upper() if m else None
+            uid, rnd = E.read_uid(E.run_pm3(self.path, self.port, "hf 14a info", timeout=20))
+            return E.RANDOM if rnd else uid
 
 
 def presence(ctx: TenantContext) -> dict:
@@ -98,8 +99,8 @@ def presence(ctx: TenantContext) -> dict:
         if hasattr(reader, "presence"):
             uid = reader.presence()
         else:
-            m = E.UID_RE.search(reader.batch(["hf 14a info"])[0])
-            uid = m.group(1).replace(" ", "").upper() if m else None
+            uid, rnd = E.read_uid(reader.batch(["hf 14a info"])[0])
+            uid = E.RANDOM if rnd else uid
     except ReaderBusy:
         return {"busy": True}
     return {"busy": False, "uid": uid}
@@ -137,22 +138,26 @@ def _card_type(info: str) -> str:
 
 def inspect(ctx: TenantContext) -> dict:
     reader = get_reader(ctx)
-    info, aids_out, des_out = (list(reader.batch(["hf 14a info", "hf mfdes getaids", "hf mfdes info"])) + [""] * 3)[:3]
-    m = E.UID_RE.search(info)
-    if not m:
-        return {"present": False, "hint": "No card with a 7-byte UID on the reader (or a random-UID card)."}
-    uid_hex = m.group(1).replace(" ", "").upper()
-    uid = bytes.fromhex(uid_hex)
+    info, aids_out, des_out = (list(reader.batch(["hf 14a info", "hf mfdes getaids --no-auth", "hf mfdes info"])) + [""] * 3)[:3]
+    uid_hex, random_uid = E.read_uid(info)
+    if not uid_hex:
+        return {"present": False, "hint": "No DESFire card on the reader."}
+    random_id = uid_hex if random_uid else None
+    factory_out = (list(reader.batch([f"hf mfdes auth {H.FACTORY_AUTH}"])) + [""])[0]
+    factory_ok = bool(factory_out) and not E.looks_failed(factory_out)
     aids = E.parse_aids(aids_out)
     now = int(time.time())
     sites = list(ctx.db.scalars(select(Site).where(Site.tenant_id == ctx.tenant.id)))
     by_user = {s.aid: s for s in sites}
     by_admin = {s.admin_aid: s for s in sites}
+    if random_uid:
+        uid_hex = _real_uid(ctx, reader, aids, by_user, factory_ok)
+    uid = bytes.fromhex(uid_hex) if uid_hex else None
 
     # one batch with every read we can do on this card
     plan: list[tuple[str, str, Site | None, list[str]]] = []
     for aid in aids:
-        if aid in by_user:
+        if aid in (by_user if uid else {}):
             s = by_user[aid]
             k = _keys(ctx, s)
             if k:
@@ -160,7 +165,7 @@ def inspect(ctx: TenantContext) -> dict:
                 plan.append(("user", aid, s, [E.read_cmd(aid, 0, 1, k1), E.read_cmd(aid, 1, 1, k1)]))
             else:
                 plan.append(("user", aid, s, []))
-        elif aid in by_admin:
+        elif aid in (by_admin if uid else {}):
             s = by_admin[aid]
             k = _keys(ctx, s)
             if k:
@@ -172,6 +177,8 @@ def inspect(ctx: TenantContext) -> dict:
             plan.append(("commissioning", aid, None, [E.read_cmd(aid, 0)]))
         elif aid == I.IDENTIFY_AID:
             plan.append(("identify", aid, None, [E.read_cmd(aid, 0)]))
+        elif aid == H.INFO_AID:
+            plan.append(("info", aid, None, [E.read_cmd(aid, 0)]))
         else:
             plan.append(("foreign", aid, None, []))
     # every read + the file list of every application, in one reader session
@@ -204,6 +211,10 @@ def inspect(ctx: TenantContext) -> dict:
                 app.update(_commissioning(ctx, sites, data[0], now))
             elif kind == "identify":
                 app.update(_identify(ctx, sites, data[0]))
+            elif kind == "info":
+                app["info"] = H.parse_info(data[0])
+                if app["info"] is None:
+                    app["problems"].append("unreadable OpenCylinder card info")
             elif kind in ("user", "admin"):
                 app["problems"].append("this site has no keys in the manager")
         except Exception as e:  # noqa: BLE001 — one odd application must not break the whole read
@@ -225,10 +236,44 @@ def inspect(ctx: TenantContext) -> dict:
                                                   f"application {b}" for b in blockers)
                                    + " — locks treat it as an admin card. Remove it to use the card again.")
 
-    ctx.audit("card.inspect", f"card {uid_hex}", aids=aids)
+    ctx.audit("card.inspect", f"card {uid_hex or 'random ' + random_id}", aids=aids)
     chip = {**E.parse_14a(info), **E.parse_mfdes_info(des_out)}
-    return {"present": True, "uid": uid_hex, "type": _card_type(info), "aids": aids, "apps": apps, "now": now,
-            "chip": chip, "raw_info": _clean(info) + "\n" + _clean(des_out)}
+    info_app = next((a for a in apps if a["kind"] == "info"), None)
+    if factory_ok:
+        protection = "open"
+    elif info_app and info_app.get("info"):
+        protection = "pin"
+    else:
+        protection = "locked"            # card master key not the factory key, no holder PIN info
+    rights = dict(chip.get("picc_rights") or [])
+    free_create = rights.get("CMK required for create/delete", "NO") == "NO"
+    return {"present": True, "uid": uid_hex or E.RANDOM, "uid_known": bool(uid_hex), "random_uid": random_uid,
+            "random_id": random_id, "seen_uid": E.RANDOM if random_uid else uid_hex, "type": _card_type(info), "aids": aids, "apps": apps, "now": now,
+            "chip": chip, "raw_info": _clean(info) + "\n" + _clean(des_out), "protection": protection,
+            "pin_info": info_app.get("info") if info_app else None, "free_create": free_create,
+            "owner": {"open": "factory", "pin": "holder", "locked": "other"}[protection]}
+
+
+def _real_uid(ctx, reader, aids, by_user, factory_ok) -> str | None:
+    """The real UID of a random-UID card, without the holder: via key 2 (site UID key) of one of
+    OUR applications on it — or the factory card master key of an open card."""
+    tries = []
+    for aid in aids:
+        k = _keys(ctx, by_user[aid]) if aid in by_user else None
+        if k:
+            tries.append(E.getuid_cmd(f"-n 2 -t aes -k {k.uid_key.hex().upper()}", aid))
+    if factory_ok:
+        tries.append(E.getuid_cmd(H.FACTORY_AUTH))
+    for out in (reader.batch(tries) if tries else []):
+        real = E.parse_real_uid(out)
+        if real:
+            return real
+    return None
+
+
+def real_uid_with_key(reader, card_key: str) -> str | None:
+    """The real UID with the card master key (from the holder's PIN)."""
+    return E.parse_real_uid((list(reader.batch([E.getuid_cmd(f"-n 0 -t aes -k {card_key}")])) + [""])[0])
 
 
 def _clean(out: str) -> str:

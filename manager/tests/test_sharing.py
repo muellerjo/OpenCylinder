@@ -1,15 +1,15 @@
-"""Shared cards (DAM): card owner, grants, site modes, writing into slots — and two
-separate installations using the same card without exchanging anything but a grant."""
+"""Holder-owned cards: free create for every organisation, optional holder PIN,
+two separate installations on one card — and (advanced) DAM-issued cards."""
 
-import json
 import re
 
 import pytest
 
-from conftest import HOSPITAL, PW, Browser, make_user
+from conftest import HOSPITAL, Browser, make_user
 from fakecard import FakeDesfire
 
 UID = "04AABBCCDDEE80"
+PIN = "482915"
 H = lambda b: {"HX-Request": "true", "X-CSRF-Token": b.token}   # noqa: E731
 
 
@@ -30,104 +30,157 @@ def card(app, hospital):
     return c
 
 
-def test_page_explains_the_choice(admin, hospital):
+def test_page_explains_the_holder_model(admin, hospital):
     html = admin.get("/t/hospital/sharing").text
-    for s in ("One card. Many organisations. No vendor.", "Open cards", "we hand them out",
-              "a partner hands them out", "erase the card", "cannot read"):
+    for s in ("The card belongs to its holder", "no one to ask, nothing to grant", "Suggest a PIN", "recommended",
+              "Suggest leaving cards open", "anyone with a reader can erase the card",
+              "What happens with a card", "A forgotten PIN"):
         assert s in html, s
-    site = admin.get(f"/t/hospital/s/{hospital}").text
-    assert "How this site gets onto cards" in site and "open cards" in site
+    assert 'name="pin" value="1" checked' in html
+    assert "no one to ask" in admin.get(f"/t/hospital/s/{hospital}").text
 
 
-def test_owner_grants_and_writes_into_its_own_slot(admin, hospital, card):
-    admin.post("/t/hospital/sharing/owner", {"dev_keys": "1"})
-    admin.post(f"/t/hospital/s/{hospital}/card-mode", {"mode": "dam_owner"})
-    assert "shared cards, own slot 1" in admin.get(f"/t/hospital/s/{hospital}").text
+def test_write_with_pin_protects_the_card(admin, hospital, card):
     s = sara(admin, "hospital", hospital)
-    # not prepared yet -> the card refuses the slot, nothing changes
-    html = station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID)
-    assert "Shared-card slot refused" in html and not card.apps
-    assert "createapp" not in " ".join(card.log)
-    html = station(admin, "hospital", "prepare", uid=UID)
-    assert "Card prepared for shared use" in html and card.dam[0x10] != "00" * 16
-    assert "already set" in station(admin, "hospital", "prepare", uid=UID)          # idempotent
-    html = station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID)
-    assert "written and verified (create)" in html and card.slots == {1: "4F4331"}
-    assert any(c.startswith("hf mfdes createdelegateapp") for c in card.log)
-    a = admin.api("POST", "/t/hospital/reader/inspect").json()["applications"][0]
-    assert a["person"] == "Sara Yilmaz" and a["problems"] == []
+    html = station(admin, "hospital", "plan-user", site=hospital, person=s["id"])
+    assert "Protect the card with a PIN" in html and 'value="pin" checked' in html
+    assert "no one needs to be asked" in html
+    assert "PIN must have at least 6" in station(admin, "hospital", "write-user", site=hospital, person=s["id"],
+                                                 uid=UID, protect="pin", pin="123", pin2="123")
+    html = station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID,
+                   protect="pin", pin=PIN, pin2=PIN)
+    assert "written and verified (create) and protected with the holder" in html
+    assert card.locked and card.picc_settings == "0F" and "4F434F" in card.apps
+    assert "holder&#39;s PIN" in html or "holder's PIN" in html
+    # a stranger: can add his own application, cannot delete ours, cannot erase
+    assert "created" in card.run("hf mfdes createapp --aid 123456 --ks1 0B --dstalgo aes --numkeys 1 --no-auth")
+    refused = lambda out: "failed" in out or "denied" in out   # noqa: E731
+    assert refused(card.run("hf mfdes deleteapp --aid 4F4331")) and "4F4331" in card.apps
+    assert refused(card.run("hf mfdes formatpicc")) and card.apps
+    # we: remove our OWN applications with their own keys, not the stranger's; erase needs the PIN
+    station(admin, "hospital", "write-admin", site=hospital, uid=UID, kind="maintenance", valid_days="2", on_user_card="1")
+    assert "Application 4F4341 removed" in station(admin, "hospital", "remove-app", uid=UID, aid="4F4341")
+    assert "belongs to another organisation" in station(admin, "hospital", "remove-app", uid=UID, aid="123456")
+    assert "use “Reset card” with the PIN" in station(admin, "hospital", "erase", uid=UID)
+    # the holder's PIN: wrong PIN fails, right PIN resets to an empty factory card
+    assert "Reset failed" in station(admin, "hospital", "pin/reset", uid=UID, pin="999999")
+    assert card.apps
+    assert "Card reset — empty" in station(admin, "hospital", "pin/reset", uid=UID, pin=PIN)
+    assert not card.apps and not card.locked
 
 
-def test_grant_file_has_no_owner_secret_keys(admin, hospital):
-    admin.post("/t/hospital/sharing/owner", {"dev_keys": "1"})
-    r = admin.post("/t/hospital/sharing/grants", {"label": "EMS Station North", "aid": "4F4332", "quota": "16"})
-    assert "Grant for EMS Station North — slot 1" in r.text
-    gid = re.search(r"/sharing/grants/(\d+)\.json", r.text).group(1)
-    doc = admin.get(f"/t/hospital/sharing/grants/{gid}.json").json()
-    assert doc["format"] == "opencylinder-dam-grant/1" and doc["aid"] == "4F4332" and doc["dam_slot"] == 1
-    from ocmanager.protocol.dam import DEV_DAM_ENC_KEY, DEV_DAM_MAC_KEY
-    assert DEV_DAM_MAC_KEY not in json.dumps(doc) and DEV_DAM_ENC_KEY not in json.dumps(doc)
-    assert "already has a slot" in admin.post("/t/hospital/sharing/grants",
-                                              {"label": "again", "aid": "4F4332", "quota": "16"}).text
+def test_leave_open_and_pin_tools(admin, hospital, card):
+    s = sara(admin, "hospital", hospital)
+    station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID, protect="open")
+    assert not card.locked and "4F434F" not in card.apps
+    assert "Protect this card with a PIN" in station(admin, "hospital", "read")
+    assert "Card protected" in station(admin, "hospital", "pin/protect", uid=UID, pin=PIN, pin2=PIN)
+    assert "PIN changed" in station(admin, "hospital", "pin/change", uid=UID, pin=PIN, new="777888", new2="777888")
+    assert "failed" in station(admin, "hospital", "pin/remove", uid=UID, pin=PIN).lower()   # old PIN no longer
+    assert "PIN removed" in station(admin, "hospital", "pin/remove", uid=UID, pin="777888")
+    assert not card.locked and "4F434F" not in card.apps and "4F4331" in card.apps        # apps stay
 
 
-def test_two_separate_installations_share_one_card(tmp_path, app, admin, hospital, card):
-    """Hospital (installation A) owns the cards; the EMS station runs its OWN manager (B).
-    The only thing that travels from A to B is the grant file."""
+def test_two_separate_installations_share_one_card_without_grants(tmp_path, app, admin, hospital, card):
+    """Hospital and EMS station each run their OWN manager. Nothing is exchanged at all."""
     from ocmanager.app import create_app
     from ocmanager.config import Settings
-    # A: card owner, its own site in slot 1, a slot for the EMS station
-    admin.post("/t/hospital/sharing/owner", {"dev_keys": "1"})
-    admin.post(f"/t/hospital/s/{hospital}/card-mode", {"mode": "dam_owner"})
-    r = admin.post("/t/hospital/sharing/grants", {"label": "EMS Station North", "aid": "4F4332", "quota": "16"})
-    gid = re.search(r"/sharing/grants/(\d+)\.json", r.text).group(1)
-    grant_file = admin.get(f"/t/hospital/sharing/grants/{gid}.json").text
-    station(admin, "hospital", "prepare", uid=UID)
     s = sara(admin, "hospital", hospital)
-    station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID)
+    station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID, protect="pin", pin=PIN, pin2=PIN)
 
-    # B: a completely separate installation (own database, own keys)
-    app_b = create_app(Settings(data_dir=tmp_path / "ems", allow_dev_keys=True))
+    app_b = create_app(Settings(data_dir=tmp_path / "ems", allow_dev_keys=False))
     app_b.state.card_reader = card                                     # the same physical card
     make_user(app_b, "ems", admin=True)
     b = Browser(app_b).login("ems")
     b.post("/platform/tenants", {"slug": "ems", "name": "EMS Station", "owner": "ems"})
-    r = b.post("/t/ems/sites/import", files={"file": ("site.json", (HOSPITAL.parent / "ems-station" / "site.json").read_bytes()),
-                                             "dev_pem": ("k.pem", (HOSPITAL.parent / "ems-station" / "dev_management_key.pem").read_bytes())})
+    r = b.post("/t/ems/sites/import", files={"file": ("site.json", (HOSPITAL.parent / "ems-station" / "site.json").read_bytes())})
     site_b = int(re.search(r"/t/ems/s/(\d+)", str(r.url)).group(1))
-    assert "this grant is for application" in b.post(f"/t/ems/s/{site_b}/card-mode",
-                                                     {"mode": "dam_guest", "grant": grant_file.replace("4F4332", "4F4339")}).text
-    html = b.post(f"/t/ems/s/{site_b}/card-mode", {"mode": "dam_guest", "grant": grant_file}).text
-    assert "slot 2 granted by St. Example" in html                     # slot 1 = the hospital's own site
     tom = b.api("GET", f"/t/ems/sites/{site_b}/people", params={"q": "Tom"}).json()[0]
-    html = station(b, "ems", "write-user", site=site_b, person=tom["id"], uid=UID)
-    assert "written and verified (create)" in html
-    assert card.slots == {1: "4F4331", 2: "4F4332"}
-
-    # each installation sees its own application, the other one as foreign — and nothing was erased
-    ra = admin.api("POST", "/t/hospital/reader/inspect").json()
-    rb = b.api("POST", "/t/ems/reader/inspect").json()
-    kinds_a = {x["aid"]: x["kind"] for x in ra["applications"]}
-    kinds_b = {x["aid"]: x["kind"] for x in rb["applications"]}
-    assert kinds_a == {"4F4331": "user", "4F4332": "foreign"}
-    assert kinds_b == {"4F4331": "foreign", "4F4332": "user"}
-    assert "hf mfdes formatpicc" not in card.log
+    html = station(b, "ems", "plan-user", site=site_b, person=tom["id"])
+    assert "no one needs to be asked" in html and "Protect the card with a PIN" not in html   # already protected
+    assert "written and verified (create)" in station(b, "ems", "write-user", site=site_b, person=tom["id"], uid=UID)
+    assert "belongs to another organisation" in station(b, "ems", "remove-app", uid=UID, aid="4F4331")
+    kinds_a = {x["aid"]: x["kind"] for x in admin.api("POST", "/t/hospital/reader/inspect").json()["applications"]}
+    kinds_b = {x["aid"]: x["kind"] for x in b.api("POST", "/t/ems/reader/inspect").json()["applications"]}
+    assert kinds_a == {"4F4331": "user", "4F4332": "foreign", "4F434F": "info"}
+    assert kinds_b == {"4F4331": "foreign", "4F4332": "user", "4F434F": "info"}
+    # the HOLDER (not an organisation) can reset the card at either manager
+    assert "Card reset" in station(b, "ems", "pin/reset", uid=UID, pin=PIN) and not card.apps
 
 
-def test_guest_grant_from_another_owner_is_refused_by_the_card(tmp_path, admin, hospital, card):
-    """A grant made with different owner keys cannot create an app on this owner's cards."""
-    admin.post("/t/hospital/sharing/owner", {"dev_keys": "1"})
-    station(admin, "hospital", "prepare", uid=UID)                     # card belongs to the hospital
-    from ocmanager.protocol import dam as D
-    from ocmanager.protocol.an10922 import aid_wire
-    foreign = D.grant(aid_wire("4F4331"), 5, 16, D.KS1, D.KS2, bytes(16), enc_key=bytes(range(16)),
-                      mac_key=bytes(range(16, 32)))
-    doc = {"aid": "4F4331", "dam_slot": 5, "quota_blocks": 16, "ks1": "0B", "ks2": "83",
-           "dam_auth_key": D.DEV_DAM_AUTH_KEY, **foreign, "owner": "someone else"}
-    admin.post(f"/t/hospital/s/{hospital}/card-mode", {"mode": "dam_guest", "grant": json.dumps(doc)})
+def test_card_closed_by_another_system(admin, hospital, card):
+    """A card whose card master key is someone else's and that forbids free create: refused, nothing written."""
+    card.picc_settings, card.picc = "0B", ("aes", "AB" * 16)
     s = sara(admin, "hospital", hospital)
-    html = station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID)
-    assert "Shared-card slot refused" in html and "4F4331" not in card.apps
+    html = station(admin, "hospital", "plan-user", site=hospital, person=s["id"])
+    assert "closed by another system" in html and "🔒 closed" in html
+    assert "closed by another system" in station(admin, "hospital", "erase", uid=UID)
+    assert not card.apps
+
+
+def test_why_no_dam_is_explained_and_no_grant_ui_is_left(admin, hospital):
+    html = admin.get("/t/hospital/sharing").text
+    for t in ("Why OpenCylinder does not use DAM", "Delegated Application Management", "no issuer",
+              "fill the card"):
+        assert t in html, t
+    for url in (f"/t/hospital/s/{hospital}", "/t/hospital/reader"):
+        assert "grant file" not in admin.get(url).text.lower(), url
+    assert admin.get(f"/t/hospital/s/{hospital}/partner-grants").status_code in (404, 405)
+    assert admin.get("/t/hospital/sharing/grants/1.json").status_code == 404
+
+
+def test_random_uid_hides_the_card_but_our_sites_still_find_it(tmp_path, app, admin, hospital, card):
+    """SIMULATED card only — random UID is irreversible on a real one."""
+    from ocmanager.app import create_app
+    from ocmanager.config import Settings
+    s = sara(admin, "hospital", hospital)
+    station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID, protect="pin", pin=PIN, pin2=PIN)
+    html = station(admin, "hospital", "read")
+    assert "Switch on random UID" in html and "cannot be undone" in html
+    assert "tick that you understand" in station(admin, "hospital", "pin/random-uid", uid=UID, pin=PIN)
+    assert "Random UID is on" not in station(admin, "hospital", "pin/random-uid", uid=UID, pin="999999", confirm="1")
+    assert not card.random_uid
+    assert "Random UID is on" in station(admin, "hospital", "pin/random-uid", uid=UID, pin=PIN, confirm="1")
+    assert card.random_uid
+    # the anticollision UID is random now, but our site finds the real one via key 2
+    pres = admin.get("/t/hospital/reader/presence").json()
+    assert pres["uid"] == "RANDOM"
+    html = station(admin, "hospital", "read")
+    assert "random UID" in html and UID in html and "Switch on random UID" not in html
+    apps = {a["aid"]: a for a in admin.api("POST", "/t/hospital/reader/inspect").json()["applications"]}
+    assert apps["4F4331"]["kind"] == "user"
+    assert "written and verified (update)" in station(admin, "hospital", "write-user", site=hospital,
+                                                      person=s["id"], uid=UID)
+    # a second, independent installation: needs the holder's PIN once to add its site
+    app_b = create_app(Settings(data_dir=tmp_path / "ems", allow_dev_keys=False))
+    app_b.state.card_reader = card
+    make_user(app_b, "ems", admin=True)
+    b = Browser(app_b).login("ems")
+    b.post("/platform/tenants", {"slug": "ems", "name": "EMS Station", "owner": "ems"})
+    r = b.post("/t/ems/sites/import", files={"file": ("site.json", (HOSPITAL.parent / "ems-station" / "site.json").read_bytes())})
+    site_b = int(re.search(r"/t/ems/s/(\d+)", str(r.url)).group(1))
+    tom = b.api("GET", f"/t/ems/sites/{site_b}/people", params={"q": "Tom"}).json()[0]
+    html = station(b, "ems", "read")
+    assert "real UID unknown" in html
+    html = station(b, "ems", "plan-user", site=site_b, person=tom["id"])
+    assert "holder&#39;s PIN is needed once" in html or "holder's PIN is needed once" in html
+    assert 'name="holder_pin"' in html
+    assert "wrong PIN" in station(b, "ems", "write-user", site=site_b, person=tom["id"], uid="RANDOM", holder_pin="999999")
+    assert "written and verified (create)" in station(b, "ems", "write-user", site=site_b, person=tom["id"],
+                                                      uid="RANDOM", holder_pin=PIN)
+    assert "4F4332" in card.apps
+    # from now on EMS finds the real UID through its own application, too
+    assert UID in station(b, "ems", "read")
+
+
+def test_random_uid_on_an_open_card_without_our_site_is_blocked(admin, hospital, card):
+    card.random_uid = True
+    s = sara(admin, "hospital", hospital)
+    html = station(admin, "hospital", "read")
+    assert UID in html                                           # an open card reveals it with the factory key
+    card.picc_settings, card.picc = "0F", ("aes", "AB" * 16)     # closed: someone else's card key, no PIN info
+    html = station(admin, "hospital", "plan-user", site=hospital, person=s["id"])
+    assert "hides its UID" in html
 
 
 def test_new_site_form_suggests_random_aids(admin, hospital):

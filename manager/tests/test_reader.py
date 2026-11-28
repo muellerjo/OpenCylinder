@@ -33,7 +33,7 @@ class FakeCard:
             self.log.append(c)
             if c == "hf 14a info":
                 out.append(f"[+]  UID: {bytes.fromhex(self.uid).hex(' ').upper()} \n[+] MIFARE DESFire EV1 4K")
-            elif c == "hf mfdes getaids":
+            elif c.startswith("hf mfdes getaids"):
                 out.append(f"[+] --- AID list ( {len(self.apps)} found )\n[+] " + " ".join(self.apps))
             else:
                 m = re.match(r"hf mfdes read --aid (\w+) (?:-n 1 -t aes -k (\w+) -m encrypt|--no-auth) --fid (\w+)", c)

@@ -9,11 +9,11 @@ to start.
 
 **Highlights:**
 
-- **Shared cards: one card, many organisations, no vendor.** Each organisation
-  runs its own manager with its own keys, and all of them write onto the same
-  card. Nothing is exchanged but a one-time grant file from whoever hands out
-  the cards. Open or shared is a deliberate choice per site, explained in the
-  GUI ([details](#shared-cards)).
+- **Shared cards: one card, many organisations, no vendor, no issuer.** Each
+  organisation runs its own manager with its own keys and adds its site to any
+  card by itself. Nothing is exchanged, nobody has to be asked. The card
+  belongs to its **holder**: an optional PIN protects it against being erased,
+  and the holder can switch on random UID for privacy ([details](#shared-cards)).
 - **Card station:**
   - **Reading:** a card on the reader is detected by itself and explained
     completely: chip data, the genuine-NXP check, free memory, files and raw
@@ -120,37 +120,59 @@ OpenCylinder. Their people carry **one** DESFire EV2/EV3 card holding all
 three applications. Every organisation uses its own keys, and none can read,
 change or forge another's application.
 
-**The three choices** (per site, on the site page under "How this site gets
-onto cards"):
+**No organisation in the middle.** The card's key settings allow *free
+create*: every organisation creates its own application, with its own keys,
+on any card, and removes only its own application (with that application's
+key). No grants, no card issuer, nothing exchanged.
 
-| Choice | What happens | Consequences |
+**The holder decides: PIN or open** (in the card station, for each card; the
+organisation only sets the preselection under Shared cards → "New cards — what
+to suggest"):
+
+| | What happens | Consequences |
 |---|---|---|
-| **Open cards** | the site creates its application directly | works with every DESFire; but anyone with a reader can erase the card or fill it |
-| **Shared cards — we hand them out** | your organisation is the **card owner**: it prepares each card once (Card station → Card tools → "Prepare this card for shared use") and grants every site exactly one slot | only granted sites can add applications, each within a memory quota; needs EV2/EV3; back up the owner keys |
-| **Shared cards — a partner hands them out** | you import the **grant file** the card owner sent you; your site writes into that slot | your people keep the card they have; the owner cannot read your data, but can still delete your application |
+| **🔒 Protect with a PIN** (preselected, recommended) | After writing, the card master key becomes Argon2id(PIN, salt); the salt sits in a free-read info application (4F434F) on the card | nobody can erase the card, change the PIN or switch on random UID without the PIN; with it the card can be reset at **any** OpenCylinder manager; a forgotten PIN only means the card can never be erased (it keeps working) |
+| **Leave the card open** | factory card master key | nothing to remember; your data stays secret all the same; but **anyone with a reader can erase the card** |
 
-**How a partnership works in practice:**
-1. **The partner creates its site.** The manager suggests a random
-   application number (AID), so it won't collide with anyone else's. The
-   partner tells the card owner that number.
-2. **The card owner grants the slot.** Shared cards → "Grant a slot to a
-   partner organisation" → download the grant file → send it (e-mail, USB
-   stick).
-3. **The partner imports the grant** on its site page. From then on, its card
-   station writes into that slot on the owner's cards.
+![Writing a card: the holder chooses PIN or open](docs/screenshots/15-station-pin.png)
 
-The grant contains only what the card checks, plus the DAM authentication key.
-It does **not** contain the keys that create grants, so it can't be turned into
-more slots.
+**Card tools** (card station) for the holder, with the PIN: change the PIN,
+remove it (the card becomes open, its applications stay), reset the card (empty
+factory card), switch on **random UID**. For any card: remove your own
+applications. Open cards only: erase. (Removing your own application from a shared card needs the
+patched Proxmark3 client: [`tools/proxmark3/`](../tools/proxmark3/README.md).)
 
-Under the hood this is DESFire *Delegated Application Management*, implemented
-in `src/ocmanager/protocol/dam.py` and verified against the Proxmark3 and a real
-DESFire EV3.
+The chip panel shows the protection: **🔒 holder's PIN**, **open**, or
+**🔒 closed** (another system holds the card master key and forbids free create:
+nothing can be added).
 
-**On the bench (2026-11-28):** the manager wrote a hospital user into the
-owner's slot 1 and an EMS station user into slot 2 (imported grant) on one real
-EV3, and the hospital's lock opened for the hospital user on that card. Tests run two **separate installations** against the same
-(simulated) card, and a grant from a different owner is refused by the card.
+**Random UID** (optional, irreversible, needs the PIN): the card answers every
+reader with a new random 4-byte ID. Your sites still find the real UID through
+key 2 of their own application (`GetCardUID`), and so does the lock firmware. An
+organisation that isn't on the card yet needs the holder's PIN once to add its
+site. Admin and lock cards need a card with a fixed UID. *Tested on the simulated
+card only: switching it on is permanent, so it has not been tried on the bench
+card.*
+
+**Why not DAM?** DESFire's *Delegated Application Management* would make one
+organisation the card issuer that grants everybody else a slot. That issuer
+would be a party everybody depends on: no grant, no site; no issuer, no new
+sites ever; only the issuer can reset a card. All DAM adds is memory quotas
+against junk applications, a nuisance the holder can fix with the PIN. So the
+manager doesn't use DAM, and the Shared cards page explains why. The protocol
+code (`src/ocmanager/protocol/dam.py`) stays, verified on a real EV3, for
+anyone who needs it.
+
+**On the bench (2026-11-28), real DESFire EV3:**
+1. A user card was written with a PIN.
+2. A stranger could add his own application, but could neither delete the
+   hospital's application nor erase the card.
+3. The manager refused to remove the stranger's application.
+4. A wrong PIN was refused for a reset; the right PIN reset the card to an
+   empty factory card.
+
+Tests run two **separate installations** against the same (simulated) card,
+with and without random UID.
 
 ## Scripted setup (`ocm` CLI)
 
@@ -292,7 +314,8 @@ OCM_MODE=server OCM_DATA_DIR=/var/lib/ocmanager OCM_DATABASE_URL=postgresql+psyc
 - Alembic migrations.
 - Encoder agent for server mode.
 - Identify-card read-out (QR without engraving).
-- DAM, for several sites on one card.
+- Remove a single junk application with the holder's PIN (today: full reset).
+- Random UID verified on a real (spare) card.
 - Lock event-log import, once it can be read from admin cards.
 - Time-profile and TZ changes per lock.
 - OIDC login for larger organisations.

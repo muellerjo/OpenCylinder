@@ -38,15 +38,19 @@ def _chkey(aid: str, no: int, new: str) -> str:
             f"--oldalgo aes --oldkey {ZERO} --newalgo aes --newkey {new} --newver 01")
 
 
-def user_app_steps(aid: str, file0: bytes, file1_used: bytes, k0: str, k1: str, k2: str) -> list[Step]:
+def user_app_steps(aid: str, file0: bytes, file1_used: bytes, k0: str, k1: str, k2: str,
+                   locked_card: bool = False) -> list[Step]:
     """Keys, files, records and checks inside a freshly created site application.
-    k0/k1 = this card's diversified issuer/read key, k2 = site UID key (hex)."""
+    k0/k1 = this card's diversified issuer/read key, k2 = site UID key (hex).
+    locked_card: list applications with --no-auth (a plain getaids authenticates with the
+    factory card master key, which a locked card refuses)."""
     a0, a1, a2 = (f"-n {n} -t aes -k {k}" for n, k in ((0, k0), (1, k1), (2, k2)))
     s = [
         Step("A3  set key 1 (site read key, diversified)", _chkey(aid, 1, k1)),
         Step("A3  set key 2 (UID key, site-wide)", _chkey(aid, 2, k2)),
         Step("A3  set key 0 (issuer key, diversified) — last", _chkey(aid, 0, k0)),
-        Step(f"A4  application list contains {aid}", "hf mfdes getaids", verify=aid),
+        Step(f"A4  application list contains {aid}",
+             "hf mfdes getaids --no-auth" if locked_card else "hf mfdes getaids", verify=aid),
         Step("B1  create file 0 (header, 16 bytes)",
              f"hf mfdes createfile --aid {aid} {a0} --fid 00 --size 000010 {RIGHTS}"),
         Step("B1  create file 1 (access list, 128 bytes)",
@@ -91,12 +95,13 @@ def dam_create_step(aid: str, slot: int, grant: dict) -> Step:
                 f"-k {grant['dam_auth_key']} --enck {grant['enck']} --dammac {grant['dammac']}")
 
 
-def dam_key_steps(keys: dict[int, str], old: dict[int, str] | None = None) -> list[Step]:
-    """Card owner: set the DAM keys (0x10 auth, 0x11 MAC, 0x12 ENC, 2TDEA) with the factory
-    card master key. `old` = the keys' current (stored) values when they are already set."""
+def dam_key_steps(keys: dict[int, str], old: dict[int, str] | None = None, picc_auth: str = "") -> list[Step]:
+    """Card owner: set the DAM keys (0x10 auth, 0x11 MAC, 0x12 ENC, 2TDEA) — authenticated with the
+    card master key (factory by default). `old` = the keys' current (stored) values when already set."""
     names = {0x10: "DAM auth key", 0x11: "DAM MAC key", 0x12: "DAM ENC key"}
+    auth = picc_auth or f"-n 0 -t 2tdea -k {ZERO}"
     return [Step(f"set {names[no]} (0x{no:02X})",
-                 f"hf mfdes changekey -n 0 -t 2tdea -k {ZERO} --newkeyno {no} --oldalgo 2tdea "
+                 f"hf mfdes changekey {auth} --newkeyno {no} --oldalgo 2tdea "
                  f"--oldkey {(old or {}).get(no, ZERO)} --newalgo 2tdea --newkey {k} --newver 00")
             for no, k in sorted(keys.items())]
 
@@ -112,11 +117,17 @@ def kdf_check_steps(aid: str, read_master_hex: str, kdf_input_hex: str) -> list[
     ]
 
 
-def create_app_step(aid: str) -> Step:
-    """Create the site application WITHOUT formatting — other applications stay
-    (factory-default card master key, which allows CreateApplication)."""
+def _auth(picc_auth: str) -> str:
+    return f" {picc_auth}" if picc_auth else ""
+
+
+def create_app_step(aid: str, picc_auth: str = "", free: bool = False) -> Step:
+    """Create the site application WITHOUT formatting — other applications stay.
+    free: no card master key needed (free create, holder-owned cards — the default).
+    picc_auth: card master key auth for cards that require it."""
+    tail = " --no-auth" if free else _auth(picc_auth)
     return Step(f"A2  create application {aid} with 3 AES keys",
-                f"hf mfdes createapp --aid {aid} --ks1 0B --dstalgo aes --numkeys 3")
+                f"hf mfdes createapp --aid {aid} --ks1 0B --dstalgo aes --numkeys 3{tail}")
 
 
 def user_update_steps(aid: str, file0: bytes, file1_full: bytes, k0: str, k1: str) -> list[Step]:
@@ -135,12 +146,76 @@ def user_update_steps(aid: str, file0: bytes, file1_full: bytes, k0: str, k1: st
     ]
 
 
-def delete_app_step(aid: str) -> Step:
-    return Step(f"delete application {aid}", f"hf mfdes deleteapp --aid {aid}")
+def delete_app_step(aid: str, picc_auth: str = "", app_key: str | None = None) -> Step:
+    """app_key: delete with the application's OWN master key (each organisation deletes only its
+    own application). Needs the local Proxmark3 client patch `deleteapp --appauth`."""
+    if app_key:
+        return Step(f"delete application {aid} (with its own key)",
+                    f"hf mfdes deleteapp --aid {aid} --appauth -n 0 -t aes -k {app_key}")
+    return Step(f"delete application {aid}", f"hf mfdes deleteapp --aid {aid}{_auth(picc_auth)}")
 
 
-def format_step() -> Step:
-    return Step("format card (delete ALL applications)", "hf mfdes formatpicc")
+# ------------------------------------------------------------ holder PIN (protocol/holder.py)
+
+def pin_protect_steps(card_key: str, info: bytes) -> list[Step]:
+    """Open card -> PIN card: the info application (salt, free read) and the card master key."""
+    from .holder import FACTORY_AUTH, INFO_AID, INFO_SIZE
+    z = "00" * 16
+    a0 = f"-n 0 -t aes -k {z}"
+    return [
+        Step("P1  create the OpenCylinder info application (free read)",
+             f"hf mfdes createapp --aid {INFO_AID} --ks1 0B --dstalgo aes --numkeys 1 --no-auth"),
+        Step("P1  create its file (salt, plain, free read)",
+             f"hf mfdes createfile --aid {INFO_AID} {a0} --fid 00 --size {INFO_SIZE:06X} --amode plain "
+             "--rrights free --wrights key0 --rwrights key0 --chrights key0"),
+        Step("P2  write salt + parameters", f"hf mfdes write --aid {INFO_AID} {a0} -m plain --fid 00 -d {info.hex().upper()}"),
+        Step("P3  protect the info application with the card key",
+             f"hf mfdes changekey --aid {INFO_AID} {a0} --newkeyno 0 --oldalgo aes --oldkey {z} "
+             f"--newalgo aes --newkey {card_key} --newver 01"),
+        Step("P4  card master key := key derived from the PIN",
+             f"hf mfdes changekey {FACTORY_AUTH} --newkeyno 0 --oldalgo 2tdea --oldkey {z} "
+             f"--newalgo aes --newkey {card_key} --newver 01"),
+        Step("P5  the factory key no longer works (expected to FAIL)", f"hf mfdes auth {FACTORY_AUTH}", expect="fail"),
+    ]
+
+
+def _to_factory(card_key: str) -> Step:
+    """Card master key back to the factory key — as plain DES WITHOUT key version (a 2TDEA key with
+    version bits breaks every later encrypted card command: bench finding 2026-11-28)."""
+    from .holder import ZERO_DES
+    return Step("card master key back to the factory key",
+                f"hf mfdes changekey -n 0 -t aes -k {card_key} --newkeyno 0 --oldalgo aes --oldkey {card_key} "
+                f"--newalgo des --newkey {ZERO_DES}")
+
+
+def pin_remove_steps(card_key: str) -> list[Step]:
+    """PIN card -> open card; all applications stay."""
+    from .holder import INFO_AID
+    return [delete_app_step(INFO_AID, app_key=card_key), _to_factory(card_key)]
+
+
+def pin_reset_steps(card_key: str) -> list[Step]:
+    """PIN card -> empty factory card (all applications deleted)."""
+    return [Step("erase the card (all applications)", f"hf mfdes formatpicc -n 0 -t aes -k {card_key}"),
+            _to_factory(card_key)]
+
+
+def pin_change_steps(old_key: str, new_key: str, info: bytes) -> list[Step]:
+    from .holder import INFO_AID
+    return [
+        Step("write the new salt", f"hf mfdes write --aid {INFO_AID} -n 0 -t aes -k {old_key} -m plain --fid 00 "
+                                   f"-d {info.hex().upper()}"),
+        Step("info application key := new card key",
+             f"hf mfdes changekey --aid {INFO_AID} -n 0 -t aes -k {old_key} --newkeyno 0 --oldalgo aes "
+             f"--oldkey {old_key} --newalgo aes --newkey {new_key} --newver 01"),
+        Step("card master key := new card key",
+             f"hf mfdes changekey -n 0 -t aes -k {old_key} --newkeyno 0 --oldalgo aes --oldkey {old_key} "
+             f"--newalgo aes --newkey {new_key} --newver 01"),
+    ]
+
+
+def format_step(picc_auth: str = "") -> Step:
+    return Step("format card (delete ALL applications)", f"hf mfdes formatpicc{_auth(picc_auth)}")
 
 
 def card_keys(uid: bytes, aid: str, master0: bytes, master1: bytes) -> tuple[str, str]:
@@ -158,7 +233,7 @@ def user_card_plan(aid: str, uid: bytes, file0: bytes, file1_used: bytes,
 
 def admin_card_plan(admin_aid: str, uid: bytes, header: bytes, bundle: bytes,
                     admin_issuer_master: bytes, admin_read_master: bytes,
-                    app_exists: bool = False) -> list[Step]:
+                    app_exists: bool = False, picc_auth: str = "", free: bool = False) -> list[Step]:
     """Admin application next to any user application (write_admin_card.py)."""
     if len(bundle) > BUNDLE_FILE_SIZE:
         raise ValueError(f"bundle too large: {len(bundle)} > {BUNDLE_FILE_SIZE} bytes")
@@ -166,9 +241,11 @@ def admin_card_plan(admin_aid: str, uid: bytes, header: bytes, bundle: bytes,
     a0, a1 = f"-n 0 -t aes -k {k0}", f"-n 1 -t aes -k {k1}"
     create = [
         Step(f"A1  delete old admin application {admin_aid} (may not exist)",
-             f"hf mfdes deleteapp --aid {admin_aid}", expect="any"),
+             (f"hf mfdes deleteapp --aid {admin_aid} --appauth -n 0 -t aes -k {k0}" if free else
+              f"hf mfdes deleteapp --aid {admin_aid}{_auth(picc_auth)}"), expect="any"),
         Step(f"A2  create admin application {admin_aid} with 2 AES keys",
-             f"hf mfdes createapp --aid {admin_aid} --ks1 0B --dstalgo aes --numkeys 2"),
+             f"hf mfdes createapp --aid {admin_aid} --ks1 0B --dstalgo aes --numkeys 2"
+             + (" --no-auth" if free else _auth(picc_auth))),
         Step("A3  set key 1 (admin read key, diversified)", _chkey(admin_aid, 1, k1)),
         Step("A3  set key 0 (admin issuer key, diversified) — last", _chkey(admin_aid, 0, k0)),
         Step("B1  create file 0 (admin header, 16 bytes)",
@@ -187,13 +264,15 @@ def admin_card_plan(admin_aid: str, uid: bytes, header: bytes, bundle: bytes,
     ]
 
 
-def commissioning_card_plan(bundle: bytes, app_exists: bool = False) -> list[Step]:
+def commissioning_card_plan(bundle: bytes, app_exists: bool = False, picc_auth: str = "",
+                            free: bool = False) -> list[Step]:
     if len(bundle) > COMMISSIONING_FILE_SIZE:
         raise ValueError(f"bundle too large: {len(bundle)} > {COMMISSIONING_FILE_SIZE} bytes")
     aid, auth = COMMISSIONING_AID, f"-n 0 -t aes -k {ZERO}"
     steps = [] if app_exists else [
         Step(f"create commissioning application {aid}",
-             f"hf mfdes createapp --aid {aid} --ks1 0B --dstalgo aes --numkeys 1"),
+             f"hf mfdes createapp --aid {aid} --ks1 0B --dstalgo aes --numkeys 1"
+             + (" --no-auth" if free else _auth(picc_auth))),
         Step(f"create file 0 ({COMMISSIONING_FILE_SIZE} bytes, plain, free read)",
              f"hf mfdes createfile --aid {aid} {auth} --fid 00 --size {COMMISSIONING_FILE_SIZE:06X} "
              "--amode plain --rrights free --wrights key0 --rwrights key0 --chrights key0"),
@@ -212,6 +291,38 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 ERROR_MARKERS = ("[!!]", "[-]", "[!] ")
 ERROR_WORDS = re.compile(r"error|fail|can't|cannot|not found|denied|timeout", re.I)
 UID_RE = re.compile(r"UID:\s*((?:[0-9A-Fa-f]{2}\s){6}[0-9A-Fa-f]{2})\b")
+UID4_RE = re.compile(r"UID:\s*((?:[0-9A-Fa-f]{2}\s){3}[0-9A-Fa-f]{2})\b")
+REAL_UID_RE = re.compile(r"Desfire UID\[7\]:\s*((?:[0-9A-Fa-f]{2}\s?){7})")
+RANDOM = "RANDOM"          # what the station shows / compares for a random-UID card
+
+
+def read_uid(info: str) -> tuple[str | None, bool]:
+    """UID from `hf 14a info`: (7-byte hex, False), (4-byte random ID, True) or (None, False).
+    A random-UID DESFire answers anticollision with 4 bytes starting 0x08, new every time."""
+    m = UID_RE.search(info)
+    if m:
+        return m.group(1).replace(" ", "").upper(), False
+    m = UID4_RE.search(info)
+    if m and m.group(1).replace(" ", "").upper().startswith("08"):
+        return m.group(1).replace(" ", "").upper(), True
+    return None, False
+
+
+def getuid_cmd(auth: str, aid: str | None = None) -> str:
+    """GetCardUID (encrypted): the real UID — needs ANY key of the card (card master key, or
+    key 2 = site UID key of an application)."""
+    return f"hf mfdes getuid {auth}" + (f" --aid {aid}" if aid else "")
+
+
+def parse_real_uid(out: str) -> str | None:
+    m = REAL_UID_RE.search(out or "")
+    return m.group(1).replace(" ", "").upper() if m else None
+
+
+def random_uid_step(card_auth: str) -> Step:
+    """SetConfiguration option 00, bit 1: random ID. IRREVERSIBLE — the card answers every
+    anticollision with a new random 4-byte ID from then on."""
+    return Step("switch on random UID (irreversible)", f"hf mfdes setconfig {card_auth} --param 00 --data 02")
 
 
 def run_pm3(pm3: str, port: str | None, cmd: str, timeout: int = 60) -> str:

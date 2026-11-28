@@ -45,7 +45,7 @@ def test_write_new_card_without_format(admin, hospital, card):
     card.apps["F51001"] = {"keys": {}, "files": {}, "free": set()}          # someone else's application
     sara = person(admin, hospital, "Sara")
     html = station(admin, "plan-user", site=hospital, person=sara["id"])
-    assert "creates the site application" in html and "F51001" in html
+    assert "adds the site application" in html and "F51001" in html
     html = station(admin, "write-user", site=hospital, person=sara["id"], uid=UID)
     assert "written and verified (create)" in html
     assert "hf mfdes formatpicc" not in card.log                            # nothing erased
@@ -79,7 +79,8 @@ def test_update_in_place_and_card_reuse(admin, hospital, card):
 def test_replace_lost_card(admin, hospital, card):
     sara = person(admin, hospital, "Sara")
     station(admin, "write-user", site=hospital, person=sara["id"], uid=UID)
-    card.uid, card.apps = UID2, {}                                          # a new blank card
+    card = FakeDesfire(UID2)                                                # a new blank card
+    admin.c.app.state.card_reader = card
     html = station(admin, "plan-user", site=hospital, person=sara["id"])
     assert "already has card 2001 on another card" in html and "Replace old card and write" in html
     html = station(admin, "write-user", site=hospital, person=sara["id"], uid=UID2)
@@ -108,7 +109,7 @@ def test_wrong_card_and_foreign_keys_are_refused(admin, hospital, card):
     card.apps["4F4331"] = {"keys": {0: "11" * 16, 1: "22" * 16, 2: ZERO_}, "files": {0: bytearray(16), 1: bytearray(128)},
                            "free": set()}
     html = station(admin, "plan-user", site=hospital, person=sara["id"])
-    assert "written with other keys" in html and "erase the card first" in html
+    assert "written with other keys" in html and "cannot be used here" in html
 
 
 ZERO_ = "00" * 16

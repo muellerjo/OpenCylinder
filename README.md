@@ -29,34 +29,73 @@ for all of them.
 - **Separate systems, one card.** Each organisation writes its own application
   onto the card, with its own keys. None of them can read, change or forge
   another's application, and the chip itself enforces this.
-- **Nothing to exchange.** No shared server, no shared database, no shared
-  keys, no network between the organisations.
+- **Nothing to exchange, nobody to ask.** No shared server, no shared database,
+  no shared keys, no grants, no network between the organisations.
+  - Every organisation **adds its site to any card by itself**, whoever handed
+    the card out.
   - The **application numbers** are chosen at random by each manager, so they
     don't collide.
-  - **Who hands out the cards** is agreed once. That party, the card owner,
-    gives each other organisation a **slot** on its cards: one small grant
-    file, sent once.
-- **No vendor in the middle.** With commercial systems, a second organisation
-  on the same card means the same vendor, a licence, or a second card. With
-  OpenCylinder, anyone can run their own site, now and in 20 years.
-- **Built on what the chip already does:** DESFire EV2/EV3 *Delegated
-  Application Management* (DAM).
-  - The card owner prepares each card once.
-  - Every site creates its application inside its granted slot, with its
-    memory quota.
-  - Nobody else can add applications, and the card owner never sees the
-    sites' keys.
+- **No vendor and no issuer in the middle.** With commercial systems, a second
+  organisation on the same card means the same vendor, a licence, or a second
+  card. With OpenCylinder, anyone can run their own site, now and in 20 years,
+  and no organisation depends on another one.
 
-In the manager this is a deliberate choice per site, with the consequences
-explained right where you choose:
-- **open cards:** simple, works with every DESFire, but anyone can erase the
-  card;
-- **shared cards that we hand out;**
-- **shared cards that a partner hands out.**
+### The card belongs to its holder
 
-**Verified on real hardware:** one DESFire EV3 carrying a hospital and an EMS
-station application, both written by their managers into DAM slots. The
-hospital's lock opened for the hospital user.
+The chip's own rules do the work (DESFire *free create*, card key settings
+`0x0F`):
+
+| | open card | 🔒 PIN card (recommended) |
+|---|---|---|
+| Add a site | any organisation, by itself | any organisation, by itself |
+| Read / change a site's data | only that site | only that site |
+| Remove a site's application | only that site (with its own key) | only that site (with its own key) |
+| Erase the whole card | **anyone with a reader** | only with the **holder's PIN**, at any manager |
+| Change / remove the PIN, random UID | — | only with the holder's PIN |
+| Forgotten PIN | — | the card keeps working everywhere; it can only never be erased |
+
+- **The PIN is optional.** The holder decides for each card in the card
+  station; the organisation only sets what is preselected.
+- **Nobody keeps a master key.** The card master key is derived from the
+  holder's PIN (Argon2id, 64 MiB) with a random salt that lives in a small,
+  freely readable info application on the card. So *every* OpenCylinder
+  manager can reset the card with the PIN, and none can without it.
+- **Optional random UID** (privacy, irreversible): the card answers every
+  reader with a new random ID, so it can't be tracked by its UID. OpenCylinder
+  locks and managers still find the real UID through their own application;
+  a new organisation needs the holder's PIN once to add its site.
+
+**Verified on a real DESFire EV3** (2026-11-28): a card written with a PIN; a
+stranger could add his own application, but neither delete the hospital's
+application nor erase the card; a wrong PIN was refused; the right PIN reset
+the card to an empty factory card at the manager.
+
+### Why OpenCylinder does not use DAM
+
+DESFire EV2/EV3 also offers *Delegated Application Management* (DAM): one
+organisation, the **card issuer**, keeps the card master key and hands every
+other organisation a signed slot with a memory quota. We built it, verified
+it on a real card, and then **decided against it**:
+
+- **DAM puts an issuer in the middle.** Every other organisation needs its
+  grant to join. If the issuer goes out of business, stops cooperating or
+  loses its keys, no new site can ever be added to its cards. That is exactly
+  the kind of dependency OpenCylinder exists to avoid.
+- **Only the issuer can reset a DAM card.** With OpenCylinder the holder can,
+  with the PIN, at any manager.
+- **The issuer has keys to guard forever**, for every card it ever handed out.
+- **What DAM protects better is only the memory.** Without quotas, someone
+  holding the card to a reader could fill it with junk applications. That is
+  a nuisance, not a security problem: nobody can read, change or open a door
+  with someone else's application. The holder cleans up with the PIN (reset),
+  and each site writes its card again.
+- **Reading other organisations' data is impossible either way.** DAM adds no
+  protection there.
+
+The DAM protocol code stays in the repository for anyone who needs it
+([`protocol/dam.py`](manager/src/ocmanager/protocol/dam.py), the
+[hospital example scripts](examples/hospital/)). The manager doesn't use it,
+and the manager's *Shared cards* page explains the same decision.
 
 [More about shared cards](manager/README.md#shared-cards) ·
 [the card-format spec](spec/card-format.md#multiple-sites-on-one-card)
@@ -78,10 +117,11 @@ account, no internet**.
 
 **What you get:**
 
-- 🤝 **Shared cards.** Several independent organisations on one card, each with
-  its own keys and its own installation (see above). Prepare cards, grant
-  slots, import grants, and choose open or shared per site, with the
-  consequences explained.
+- 🤝 **Shared cards, owned by their holder.**
+  - Several independent organisations on one card, each with its own keys and
+    its own installation (see above). Nobody to ask, nothing to exchange.
+  - Optional holder PIN: without it nobody can erase the card. Optional random
+    UID for privacy.
 - 🪪 **Card station.**
   - **Reading:** put a card on the Proxmark3 and the manager detects it by
     itself. It shows the chip, the free memory, the genuine-NXP check and
@@ -237,11 +277,16 @@ involved, verified on the bench. Details live in the linked documents.
 - [x] Card format v1: header + door/zone access list, one application per site, 3 AES keys per site (issuer, read, UID) — [`card-format.md`](spec/card-format.md)
 - [x] Per-card keys: NXP AN10922 diversification (M = UID ‖ AID)
 - [x] Time profiles (2 intervals, night shifts) and a POSIX time-zone rule on the lock — [`time-profiles.md`](spec/time-profiles.md)
-- [x] **Several independent organisations on one card** via DESFire DAM (EV2/EV3): a two-site EV3 card was verified with the lock, and the manager has card owners, grants, and open or shared cards per site
+- [x] **Several independent organisations on one card**, no grants and no issuer: free create, each organisation removes only its own application (verified on a real EV3)
+- [x] **The card belongs to its holder**: optional holder PIN (card master key = Argon2id(PIN, salt), salt in the info application 4F434F); erase, reset and PIN changes only with the PIN, at any manager — verified on a real EV3 (2026-11-28)
+- [x] DAM (Delegated Application Management) built and verified on a real EV3, then **deliberately not used** by the manager — see [Why OpenCylinder does not use DAM](#why-opencylinder-does-not-use-dam)
+- [x] Optional random UID per card (holder's PIN, irreversible); locks and managers find the real UID via key 2 + GetCardUID — manager tested on the simulated card only
+- [ ] Random UID verified on a real card (irreversible — needs a spare card)
+- [ ] Holder removes a single junk application with the PIN (today: full reset)
 - [x] Admin cards (draft spec): signed maintenance bundles (ECDSA P-256, monotonic sequence), blacklist add/remove/replace, time sync with rollback rule — [`admin-card.md`](spec/admin-card.md)
 - [x] Commissioning encrypted to one lock (ECIES to the lock's own device key), identify card, reassignment (0x31), decommission (0x40)
 - [ ] Event-log read-out via admin card (privacy rules first)
-- [ ] Random-UID cards for admin cards
+- [ ] Random-UID cards for admin cards (today: admin cards need a fixed UID)
 - [ ] Revocation and updates carried by user cards (update points)
 - [ ] Freeze the admin-card spec (today: draft)
 
@@ -272,7 +317,7 @@ involved, verified on the bench. Details live in the linked documents.
 ### Tools and the manager GUI ([`examples/`](examples/hospital/), [`manager/`](manager/README.md))
 
 - [x] Fictional example sites (hospital, EMS station) with an access-matrix script
-- [x] Proxmark3 scripts: user cards, maintenance cards, commissioning, identify, reassign/decommission, DAM grants
+- [x] Proxmark3 scripts: user cards, maintenance cards, commissioning, identify, reassign/decommission, DAM grants (example only)
 - [x] Manager web GUI: sites, zones, doors, profiles, roles, people and cards, blacklist, lock registry, all card types, access matrix, audit log
 - [x] Multi-tenant with roles (owner, admin, operator, auditor), API tokens, sealed site keys, one-command start with first-run setup
 - [x] One implementation of the wire formats for scripts and GUI, pinned by known-answer tests
@@ -288,7 +333,8 @@ involved, verified on the bench. Details live in the linked documents.
   - Writes person, maintenance and lock cards in one reader session, without erasing other applications.
   - Handles a reused card, a replaced lost card and a wrong card on the reader as explicit choices.
 - [ ] Encoder agent for server installations (encoder PC fetches card plans via the API)
-- [ ] DAM (several sites on one card) and identify-card read-out in the GUI
+- [x] Shared cards in the GUI: holder PIN (protect, change, remove, reset), random UID, own-application removal
+- [ ] Identify-card read-out in the GUI
 - [ ] Database migrations (Alembic), backup/restore, OIDC login
 - [ ] Elatec TWN4 as encoder (today: card reading only, [`tools/encoder/`](tools/encoder/))
 

@@ -8,30 +8,51 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
 ## [Unreleased]
 
 ### Added
-- manager: **shared cards** — several independent organisations on one DESFire
-  EV2/EV3 card via DAM.
-  - Card owner: DAM keys, sealed; "Prepare this card for shared use" in the
-    card station.
-  - Grants for own sites and partner organisations, as a downloadable grant
-    file without the grant-creating keys.
-  - Per site, a deliberate choice: open cards, shared cards that we hand out,
-    or shared cards that a partner hands out (import the grant). The
-    consequences are explained in the GUI.
-  - The card station creates the application in the granted slot and explains
-    refusals.
+- manager: **shared cards, owned by their holder** — several independent
+  organisations on one DESFire card, with no grants and no issuer in the middle.
+  - Every organisation adds its site to any card by itself (free create, key
+    settings 0x0F) and removes only its own application, authenticated with
+    that application's own key (`deleteapp --appauth`, a Proxmark3 client
+    patch in `tools/proxmark3/`). Foreign applications are refused.
+  - **Optional holder PIN**, chosen per card in the card station (the
+    organisation only sets the preselection, "suggest a PIN" by default). The
+    card master key becomes Argon2id(PIN, salt) (t=3, 64 MiB); the salt and
+    KDF parameters live in a free-read info application 4F434F, whose key is
+    the same card key (`protocol/holder.py`). Erase, reset, PIN change and PIN
+    removal need the PIN, at any manager.
+  - Card tools: protect with a PIN, change, remove, reset (empty factory card);
+    erase for open cards only.
+  - **Optional random UID** (holder's PIN, irreversible, explicit confirmation).
+    The manager finds the real UID via key 2 + `GetCardUID` of its own
+    application (like the lock firmware), or with the holder's PIN for a
+    new organisation. Presence polling treats a random ID as one card. Tested
+    on the simulated card only.
+  - The chip panel shows the protection: holder's PIN / open / closed (another
+    system holds the card master key and forbids free create).
   - New sites get random application numbers, so independent organisations
     don't collide.
-  - DAM code moved to `ocmanager.protocol.dam` (the examples use it); new
-    tables only, so existing databases keep working.
-  - Tests: two separate installations writing onto one simulated card; a grant
-    from another owner is refused by the card.
+  - Tests: two separate installations on one simulated card, with and without
+    PIN and random UID.
   - Bench-verified 2026-11-28 on a real DESFire EV3:
-    1. the card was prepared (DAM keys already present, recognised);
-    2. the hospital wrote Sara into its own slot 1;
-    3. the EMS station wrote Tom into slot 2 with an imported grant;
-    4. the lock (hospital door 4) opened for Sara on this two-organisation
-       card: "OPEN via zone 4".
-- README: "One card. Many organisations. No vendor." now leads the project page.
+    1. Sara was written with a PIN (19 steps);
+    2. a stranger could add his own application, but could not delete the
+       hospital's application or erase the card;
+    3. the manager refused to remove the stranger's application;
+    4. a wrong PIN was refused; the right PIN reset the card to an empty
+       factory card.
+  - Fixes found on the bench: `hf mfdes getaids` silently authenticates with
+    the factory key, so it failed on protected cards → always `--no-auth`.
+    Restoring the factory card master key must be plain DES without a key
+    version (2TDEA with version 00 caused integrity error 91 1E).
+- manager: **DAM removed from the manager, on purpose.** DAM (Delegated
+  Application Management) was built and verified on a real EV3: two
+  organisations in DAM slots, and the lock opened. It is no longer used,
+  because it makes one card issuer a party every other organisation depends
+  on. The Shared cards page and the README explain the decision ("Why
+  OpenCylinder does not use DAM"). `protocol/dam.py` and the example scripts
+  stay; the grant tables of older databases are simply no longer used.
+- README: "One card. Many organisations. No vendor." now leads the project page,
+  with "The card belongs to its holder" and "Why OpenCylinder does not use DAM".
 - manager: **card station** (`/t/<tenant>/reader`) replaces the separate inspector
   and job pages for everyday work.
   - It detects the card on the Proxmark3 by itself.

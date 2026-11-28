@@ -108,9 +108,17 @@
     {% if not a.lock %}<p class="muted small">Not in your registry — register it on a site's Locks page with this QR text.</p>{% endif %}
     {% endif %}
 
+  {% elif a.kind == "info" %}
+    <h3 class="mt0">OpenCylinder card info <span class="muted mono small">{{ a.aid }}</span></h3>
+    {{ problems(a) }}
+    {% if a.info %}<dl class="facts">
+      <dt>Purpose</dt><dd>lets every manager derive the card key from the holder's PIN — nothing secret, readable by anyone</dd>
+      <dt>Protection</dt><dd>{{ "PIN" if a.info.mode == 1 else a.info.mode }} · Argon2id ({{ a.info.params[0] }} passes, {{ 2 ** a.info.params[1] // 1024 }} MiB)</dd>
+      <dt>Salt</dt><dd class="mono small">{{ a.info.salt.hex().upper() }}</dd>
+    </dl>{% endif %}
   {% else %}
     <h3 class="mt0">Other application <span class="mono">{{ a.aid }}</span></h3>
-    <p class="muted small">Not one of your sites — another site, another system, or someone else's DAM slot.</p>
+    <p class="muted small">Not one of your sites — another organisation's site or another system.</p>
   {% endif %}
 {{ files_and_raw(a) }}
 </div>

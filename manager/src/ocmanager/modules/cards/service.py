@@ -189,7 +189,7 @@ def run_local(ctx: TenantContext, site: Site, job: CardJob, confirm_format: bool
     if job.kind == "user" and not confirm_format:
         raise HTTPException(400, "writing a user card FORMATS the card — tick the confirmation")
     reader = R.get_reader(ctx)
-    info, aids_out = reader.batch(["hf 14a info", "hf mfdes getaids"])
+    info, aids_out = reader.batch(["hf 14a info", "hf mfdes getaids --no-auth"])
     uid = None
     if needs_uid(job):
         m = E.UID_RE.search(info)

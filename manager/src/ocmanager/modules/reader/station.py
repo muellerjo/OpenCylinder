@@ -31,6 +31,7 @@ from ..people import service as P
 from ..people.models import Person
 from ..sites import service as S
 from ..sites.models import Site
+from ...protocol import holder as H
 from ..sharing import service as SH
 from . import service as R
 
@@ -83,21 +84,39 @@ def writable_people(ctx: TenantContext, site: Site, q: str = "", limit: int = 60
 
 # ------------------------------------------------------------------ planning
 
+LOCKED = ("this card is closed by another system: adding an application needs its card master key. "
+          "Use another card (or ask that system to open it). OpenCylinder never closes cards this way — see "
+          "“Why OpenCylinder does not use DAM” on the Shared cards page.")
+
+
+HIDDEN = ("the card hides its UID (random UID) and none of your sites is on it yet — it can only be added "
+          "with the holder's PIN, and this card has none")
+
+
 def plan_user(ctx: TenantContext, site: Site, person: Person, card: dict) -> dict:
     """What writing `person` onto this card will do — shown before the write."""
     plan = {"site": site, "person": person, "uid": card["uid"], "mode": None, "blocked": None,
             "notes": [], "warnings": [], "needs_replace": False, "displaced": None,
-            "credential": person.active_credential}
+            "credential": person.active_credential, "protection": card.get("protection"),
+            "offer_pin": card.get("protection") == "open", "suggest_pin": SH.suggest_pin(ctx)}
+    plan["needs_holder_pin"] = not card.get("uid_known", True)
+    if plan["needs_holder_pin"]:
+        if card.get("protection") == "pin":
+            plan["notes"].append("the card hides its UID (random UID) — the holder's PIN is needed once to add "
+                                 "this site")
+        else:
+            plan["blocked"] = HIDDEN
+            return plan
     app = _app(card, site.aid)
-    sc = SH.site_cards(ctx, site)
-    plan["card_mode"] = sc
     if app is None:
         plan["mode"] = "create"
-        others = [a["aid"] for a in card["apps"]]
-        how = ("creates the site application" if sc.mode == "open" else
-               f"creates the site application in shared-card slot {sc.slot} (DAM, granted by {sc.owner_label}, "
-               f"quota {sc.quota_blocks} × 32 bytes) — needs a card prepared for shared use")
-        plan["notes"].append(how + (f" — the other applications ({', '.join(others)}) stay" if others else ""))
+        others = [a["aid"] for a in card["apps"] if a["kind"] != "info"]
+        if card.get("free_create", True):
+            plan["notes"].append("adds the site application — no one needs to be asked")
+        else:
+            plan["blocked"] = LOCKED
+        if others:
+            plan["notes"].append(f"the other applications on the card ({', '.join(others)}) stay")
     elif _readable(app):
         plan["mode"] = "update"
         plan["notes"].append("updates the card in place (keys and other applications stay)")
@@ -107,12 +126,13 @@ def plan_user(ctx: TenantContext, site: Site, person: Person, card: dict) -> dic
             plan["warnings"].append(f"this card belongs to {on_card.person.name} (credential {on_card.number}) — "
                                     f"it becomes {person.name}'s card and credential {on_card.number} is retired")
     else:
-        plan["blocked"] = ("the card holds this site's application written with other keys — erase the card first "
-                           "(Card tools)")
+        plan["blocked"] = "the card holds this site's application written with other keys — it cannot be used here"
+    if card.get("protection") == "pin":
+        plan["notes"].append("the card is protected with its holder's PIN — not needed for this")
     cred = person.active_credential
     if cred is None:
         plan["notes"].append(f"a new credential number is assigned ({P.next_credential_number(ctx, site)})")
-    elif cred.card_uid and cred.card_uid != card["uid"]:
+    elif cred.card_uid and card.get("uid_known", True) and cred.card_uid != card["uid"]:
         plan["needs_replace"] = True
         plan["warnings"].append(f"{person.name} already has card {cred.number} on another card (UID {cred.card_uid}). "
                                 "Replace it: the old card is blacklisted and this card gets a new credential")
@@ -139,6 +159,10 @@ def _encode_preview(person, cred):
 def plan_admin(ctx: TenantContext, site: Site, card: dict) -> list[str]:
     """Warnings for putting an admin / lock card onto this card."""
     w = []
+    if not card.get("free_create", True):
+        w.append("this card is closed by another system — admin and lock cards must be cards you can write freely")
+    if not card.get("uid_known", True):
+        w.append("this card hides its UID (random UID) — use another card for admin and lock cards")
     for a in user_apps(card):
         who = a.get("person").name if a.get("person") else "a user"
         w.append(f"this card is {who}'s user card ({a['aid']}) — with an admin or commissioning application it opens no door "
@@ -167,14 +191,45 @@ def _run(ctx: TenantContext, site: Site, job, steps, sp) -> tuple[bool, list[dic
     return ok, results
 
 
-def write_user(ctx: TenantContext, site: Site, person: Person, uid: str, replace: bool = False) -> dict:
+def _pin_key(card: dict, pin: str) -> str:
+    """The card master key from the holder's PIN and the salt on the card."""
+    info = card.get("pin_info")
+    if card.get("protection") != "pin" or info is None:
+        raise HTTPException(409, "this card is not protected with a PIN")
+    return H.derive_key(H.check_pin(pin), info.salt, info.params)
+
+
+def _protect(ctx, card: dict, pin: str) -> tuple[bool, list[dict]]:
+    info = H.new_info()
+    key = H.derive_key(H.check_pin(pin), info.salt, info.params)
+    ok, results = R.execute(R.get_reader(ctx), E.pin_protect_steps(key, H.encode_info(info)))
+    ctx.audit("card.pin", f"card {card['uid']}", what="protect", ok=ok)
+    return ok, results
+
+
+def write_user(ctx: TenantContext, site: Site, person: Person, uid: str, replace: bool = False,
+               pin: str = "", pin2: str = "", holder_pin: str = "") -> dict:
+    """pin/pin2: protect an OPEN card with this new PIN afterwards.
+    holder_pin: the PIN of a protected random-UID card — reveals its real UID (GetCardUID)."""
     ctx.require("cards.issue")
     card = _fresh_card(ctx, uid)
+    if not card.get("uid_known", True) and card.get("protection") == "pin":
+        if not holder_pin:
+            raise HTTPException(400, "the card hides its UID — enter the holder's PIN")
+        real = R.real_uid_with_key(R.get_reader(ctx), _pin_key(card, holder_pin))
+        if not real:
+            raise HTTPException(409, "the card did not reveal its UID — wrong PIN?")
+        card = {**card, "uid": real, "uid_known": True}
+        uid = real
     plan = plan_user(ctx, site, person, card)
     if plan["blocked"]:
         raise HTTPException(409, plan["blocked"])
     if plan["needs_replace"] and not replace:
         raise HTTPException(409, "confirm replacing the person's other card first")
+    if pin and card.get("protection") == "open":
+        H.check_pin(pin)
+        if pin != pin2:
+            raise HTTPException(400, "the two PINs differ")
     sp = ctx.db.begin_nested()
     cred = person.active_credential
     if plan["needs_replace"]:
@@ -190,49 +245,104 @@ def write_user(ctx: TenantContext, site: Site, person: Person, uid: str, replace
     keys = S.load_keys(ctx, site)
     k0, k1 = E.card_keys(bytes.fromhex(uid), site.aid, keys.issuer_master, keys.read_master)
     f0, f1 = bytes.fromhex(job.payload["file0"]), bytes.fromhex(job.payload["file1"])
+    reader = R.get_reader(ctx)
+    locked = card.get("protection") != "open"
+    ok, results = True, []
     if plan["mode"] == "create":
-        grant = SH.site_grant(ctx, site)
-        first = E.create_app_step(site.aid) if grant is None else \
-            E.dam_create_step(site.aid, int(grant["dam_slot"]), grant)
-        steps = [first] + E.user_app_steps(site.aid, f0, f1, k0, k1, keys.uid_key.hex().upper())
+        ok, results = R.execute(reader, [E.create_app_step(site.aid, free=True)])
+        if ok:
+            ok, res = R.execute(reader, E.user_app_steps(site.aid, f0, f1, k0, k1, keys.uid_key.hex().upper(),
+                                                         locked_card=locked))
+            results += res
     else:
-        steps = E.user_update_steps(site.aid, f0, f1 + bytes(FILE1_SIZE - len(f1)), k0, k1)
-    ok, results = _run(ctx, site, job, steps, sp)
+        ok, results = R.execute(reader, E.user_update_steps(site.aid, f0, f1 + bytes(FILE1_SIZE - len(f1)), k0, k1))
+    protected = False
     if ok:
         J.mark_written(ctx, site, job, uid, f"station: {plan['mode']}")
         sp.commit()
-    msg = f"{person.name}'s card written and verified ({plan['mode']})" if ok else \
-        "Writing failed — nothing was changed in the manager"
-    if not ok and results and not results[0]["ok"] and "DELEGATED" in results[0]["desc"]:
-        msg = ("Shared-card slot refused — this card is not prepared for shared use by "
-               f"{plan['card_mode'].owner_label}, the slot is already used on this card, or the card is not "
-               "a DESFire EV2/EV3. Nothing was changed.")
-    return {"ok": ok, "results": results, "message": msg}
+        msg = f"{person.name}'s card written and verified ({plan['mode']})"
+        if pin and card.get("protection") == "open":
+            pok, pres = _protect(ctx, card, pin)
+            results += pres
+            protected = pok
+            msg += " and protected with the holder's PIN" if pok else \
+                " — but protecting it with the PIN FAILED (the card is still open)"
+    else:
+        sp.rollback()
+        failed = next((r for r in results if not r["ok"]), {"desc": "?"})
+        ctx.audit("card.failed", f"site {site.aid}", kind="user", step=failed["desc"])
+        msg = "Writing failed — nothing was changed in the manager"
+    return {"ok": ok and (protected or not pin or card.get("protection") != "open"), "results": results, "message": msg}
 
 
-def prepare_card(ctx: TenantContext, uid: str) -> dict:
-    """Card owner: set the DAM keys on this card, once — then sites can create their
-    applications in the slots the owner granted (and nobody else can)."""
-    ctx.require("members.manage")
-    _fresh_card(ctx, uid)
-    want = SH.card_key_steps_values(ctx)
-    reader = R.get_reader(ctx)
-    ok, results = R.execute(reader, E.dam_key_steps(want))
-    if not ok:      # already set? the card keeps DAM keys (stored with parity bits) — set again over them
-        from ...protocol.dam import stored_2tdea
-        again = {no: k for (no, k), r in zip(sorted(want.items()), results) if not r["ok"]}
-        ok2, res2 = R.execute(reader, E.dam_key_steps(again, old={no: stored_2tdea(k) for no, k in again.items()}))
-        if ok2:
-            results = [r if r["ok"] else {**r, "ok": True, "desc": r["desc"] + " (was already set)"}
-                       for r in results]
-            ok = True
-    ctx.audit("sharing.prepare", f"card {uid}", ok=ok)
+# ------------------------------------------------------------------ the holder's PIN
+
+def pin_protect(ctx: TenantContext, uid: str, pin: str, pin2: str) -> dict:
+    ctx.require("cards.issue")
+    card = _fresh_card(ctx, uid)
+    if card.get("protection") != "open":
+        raise HTTPException(409, "only an open card can be protected (this one already is)")
+    H.check_pin(pin)
+    if pin != pin2:
+        raise HTTPException(400, "the two PINs differ")
+    ok, results = _protect(ctx, card, pin)
+    return {"ok": ok, "results": results, "message": ("Card protected with the holder's PIN — nobody can erase it "
+                                                      "without it" if ok else "Protecting the card failed")}
+
+
+def pin_remove(ctx: TenantContext, uid: str, pin: str) -> dict:
+    ctx.require("cards.issue")
+    card = _fresh_card(ctx, uid)
+    key = _pin_key(card, pin)
+    ok, results = R.execute(R.get_reader(ctx), E.pin_remove_steps(key))
+    ctx.audit("card.pin", f"card {uid}", what="remove", ok=ok)
     return {"ok": ok, "results": results,
-            "message": ("Card prepared for shared use — your sites and partners can now add their applications "
-                        "in the slots you granted" if ok else
-                        "Could not prepare the card — it is prepared by another card owner, its card master key "
-                        "is not the factory key, or it is not a DESFire EV2/EV3")}
+            "message": "PIN removed — the card is open again (its applications stay)" if ok else
+            "Removing the PIN failed — wrong PIN?"}
 
+
+def pin_reset(ctx: TenantContext, uid: str, pin: str) -> dict:
+    ctx.require("cards.issue")
+    card = _fresh_card(ctx, uid)
+    key = _pin_key(card, pin)
+    ok, results = R.execute(R.get_reader(ctx), E.pin_reset_steps(key))
+    ctx.audit("card.pin", f"card {uid}", what="reset", aids=card["aids"], ok=ok)
+    return {"ok": ok, "results": results,
+            "message": "Card reset — empty, factory key, no PIN" if ok else "Reset failed — wrong PIN?"}
+
+
+def pin_change(ctx: TenantContext, uid: str, pin: str, new: str, new2: str) -> dict:
+    ctx.require("cards.issue")
+    card = _fresh_card(ctx, uid)
+    old_key = _pin_key(card, pin)
+    H.check_pin(new)
+    if new != new2:
+        raise HTTPException(400, "the two new PINs differ")
+    info = H.new_info()
+    new_key = H.derive_key(new, info.salt, info.params)
+    ok, results = R.execute(R.get_reader(ctx), E.pin_change_steps(old_key, new_key, H.encode_info(info)))
+    ctx.audit("card.pin", f"card {uid}", what="change", ok=ok)
+    return {"ok": ok, "results": results, "message": "PIN changed" if ok else "Changing the PIN failed — wrong PIN?"}
+
+
+def pin_random_uid(ctx: TenantContext, uid: str, pin: str, confirm: bool) -> dict:
+    """The holder hides the card's UID: from now on it answers with a new random ID every time,
+    so it cannot be tracked by its UID. IRREVERSIBLE (DESFire SetConfiguration)."""
+    ctx.require("cards.issue")
+    card = _fresh_card(ctx, uid)
+    if card.get("random_uid"):
+        raise HTTPException(409, "random UID is already on")
+    if not confirm:
+        raise HTTPException(400, "tick that you understand this cannot be undone")
+    key = _pin_key(card, pin)
+    ok, results = R.execute(R.get_reader(ctx), [E.random_uid_step(f"-n 0 -t aes -k {key}")])
+    ctx.audit("card.pin", f"card {uid}", what="random_uid", ok=ok)
+    return {"ok": ok, "results": results,
+            "message": ("Random UID is on — the card hides its UID from now on (take it off the reader and put it "
+                        "back to see)" if ok else "Switching on random UID failed — wrong PIN, or not a DESFire EV1+")}
+
+
+# ------------------------------------------------------------------ admin / lock cards, tools
 
 def write_admin(ctx: TenantContext, site: Site, uid: str, kind: str, lock: Lock | None = None,
                 door: int | None = None, valid_days: float = 2, allow_on_user_card: bool = False) -> dict:
@@ -240,7 +350,11 @@ def write_admin(ctx: TenantContext, site: Site, uid: str, kind: str, lock: Lock 
     if kind in ("commissioning", "decommission", "reassign"):
         ctx.require("locks.manage")
     card = _fresh_card(ctx, uid)
-    if plan_admin(ctx, site, card) and not allow_on_user_card:
+    if not card.get("free_create", True):
+        raise HTTPException(409, "this card is closed by another system — use a card you can write freely")
+    if not card.get("uid_known", True):
+        raise HTTPException(409, "this card hides its UID (random UID) — use another card for admin and lock cards")
+    if user_apps(card) and not allow_on_user_card:
         raise HTTPException(409, "this card is a user card — tick “put it on this user card anyway”, or use a "
                                  "separate card for admin cards")
     sp = ctx.db.begin_nested()
@@ -252,13 +366,13 @@ def write_admin(ctx: TenantContext, site: Site, uid: str, kind: str, lock: Lock 
         job = J.issue_targeted(ctx, site, lock, kind, door, valid_days)
     if kind == "commissioning":
         steps = E.commissioning_card_plan(bytes.fromhex(job.payload["bundle"]),
-                                          app_exists=COMMISSIONING_AID in card["aids"])
+                                          app_exists=COMMISSIONING_AID in card["aids"], free=True)
     else:
         keys = S.load_keys(ctx, site)
         app = _app(card, site.admin_aid)
         steps = E.admin_card_plan(site.admin_aid, bytes.fromhex(uid), bytes.fromhex(job.payload["header"]),
                                   bytes.fromhex(job.payload["bundle"]), keys.admin_issuer_master,
-                                  keys.admin_read_master, app_exists=_readable(app))
+                                  keys.admin_read_master, app_exists=_readable(app), free=True)
     ok, results = _run(ctx, site, job, steps, sp)
     if ok:
         J.mark_written(ctx, site, job, uid, "station")
@@ -270,12 +384,36 @@ def write_admin(ctx: TenantContext, site: Site, uid: str, kind: str, lock: Lock 
                         if ok else "Writing failed — nothing was changed in the manager")}
 
 
+def _own_app_key(ctx: TenantContext, card: dict, aid: str) -> str | None:
+    """The master key of one of OUR applications on this card (None = not ours)."""
+    from sqlalchemy import select
+    if aid == COMMISSIONING_AID:
+        return "00" * 16                       # commissioning cards keep their initial application key
+    uid = bytes.fromhex(card["uid"])
+    for site in ctx.db.scalars(select(Site).where(Site.tenant_id == ctx.tenant.id)):
+        keys = None
+        if aid in (site.aid, site.admin_aid):
+            keys = S.load_keys(ctx, site)
+        if aid == site.aid:
+            return E.card_keys(uid, aid, keys.issuer_master, keys.read_master)[0]
+        if aid == site.admin_aid:
+            return E.card_keys(uid, aid, keys.admin_issuer_master, keys.admin_read_master)[0]
+    return None
+
+
 def remove_app(ctx: TenantContext, uid: str, aid: str) -> dict:
     ctx.require("cards.issue")
     card = _fresh_card(ctx, uid)
     if aid not in card["aids"]:
         raise HTTPException(409, f"{aid} is not on this card")
-    ok, results = R.execute(R.get_reader(ctx), [E.delete_app_step(aid)])
+    if aid == H.INFO_AID:
+        raise HTTPException(409, "this is the card's PIN information — remove the PIN instead (Card tools)")
+    if not card.get("uid_known", True):
+        raise HTTPException(409, "the card hides its UID and none of your sites is on it — nothing of yours to remove")
+    key = _own_app_key(ctx, card, aid)
+    if key is None:
+        raise HTTPException(409, f"{aid} belongs to another organisation — only it can remove its application")
+    ok, results = R.execute(R.get_reader(ctx), [E.delete_app_step(aid, app_key=key)])
     ctx.audit("card.remove_app", f"card {uid}", aid=aid, ok=ok)
     return {"ok": ok, "results": results,
             "message": f"Application {aid} removed" if ok else f"Could not remove {aid}"}
@@ -284,6 +422,10 @@ def remove_app(ctx: TenantContext, uid: str, aid: str) -> dict:
 def erase(ctx: TenantContext, uid: str) -> dict:
     ctx.require("cards.issue")
     card = _fresh_card(ctx, uid)
+    if card.get("protection") == "pin":
+        raise HTTPException(409, "this card is protected with its holder's PIN — use “Reset card” with the PIN")
+    if card.get("protection") != "open":
+        raise HTTPException(409, "this card is closed by another system — only that system can erase it")
     ok, results = R.execute(R.get_reader(ctx), [E.format_step()])
     ctx.audit("card.erase", f"card {uid}", aids=card["aids"], ok=ok)
     return {"ok": ok, "results": results, "message": "Card erased — it is empty now" if ok else "Erase failed"}

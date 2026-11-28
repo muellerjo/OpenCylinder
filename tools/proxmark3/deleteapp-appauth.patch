@@ -1,0 +1,28 @@
+diff --git a/client/src/cmdhfmfdes.c b/client/src/cmdhfmfdes.c
+--- a/client/src/cmdhfmfdes.c
++++ b/client/src/cmdhfmfdes.c
+@@ -5020,6 +5020,7 @@
+         arg_str0("c",  "ccset",   "<native|niso|iso>", "Communicaton command set"),
+         arg_str0(NULL, "schann",  "<d40|ev1|ev2|lrp>", "Secure channel"),
+         arg_str0(NULL, "aid",     "<hex>", "Application ID to delete (3 hex bytes, big endian)"),
++        arg_lit0(NULL, "appauth", "Authenticate with the APPLICATION's master key (not the card master key)"),
+         arg_param_end
+     };
+     CLIExecWithReturn(ctx, Cmd, argtable, false);
+@@ -5029,6 +5030,7 @@
+ 
+     DesfireContext_t dctx = {0};
+     int securechann = defaultSecureChannel;
++    bool appauth = arg_get_lit(ctx, 12);
+     uint32_t appid = 0x000000;
+     int res = CmdDesGetSessionParameters(ctx, &dctx, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, &securechann, DCMMACed, &appid, NULL);
+     if (res) {
+@@ -5044,7 +5046,7 @@
+         return PM3_ESOFT;
+     }
+ 
+-    res = DesfireSelectAndAuthenticate(&dctx, securechann, 0x000000, verbose);
++    res = DesfireSelectAndAuthenticate(&dctx, securechann, appauth ? appid : 0x000000, verbose);
+     if (res != PM3_SUCCESS) {
+         DropField();
+         return res;

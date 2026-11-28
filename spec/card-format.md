@@ -159,30 +159,84 @@ DESFire card
   card holds well over ten sites.
 - **Other systems** (canteen, time recording, …) can share the card as well.
 
-### Who owns the card (card master key)
+### The card belongs to its holder (card master key)
 
 The holder of the **card master key** cannot read any site's data, but can
 **delete applications or format the whole card**, take the card over by
-changing the master key, fill its memory, and change **irreversible** card
-settings (e.g. switch on random UID). A card left with the **factory default
-master key is therefore not acceptable for real use** — anyone with a
-Proxmark or a phone app could do all of the above.
+changing the master key, and change **irreversible** card settings (e.g.
+switch on random UID).
 
-The card owner (the cardholder, or the issuing organisation) keeps **one
-master secret** and derives a **per-card master key** from it (NXP AN10922,
-input: real card UID). A key extracted from one card is useless for all others;
-the encoder can always recompute it. For other sites to add their
-application, the card must allow it:
+OpenCylinder gives that power to **nobody but the cardholder**, and only if
+the holder wants it:
 
-| Card | Mechanism | Trade-off |
-|------|-----------|-----------|
-| DESFire EV1 | card master key setting "create application without master key" | simple, but anyone can then create applications (memory-filling DoS — no access) |
-| DESFire EV2 / EV3 | **Delegated Application Management (DAM)**: the card owner authorises each site to create one application, with a memory quota | clean multi-site model; nobody else can create applications |
+- **Card key settings `0x0F` (free create):** every site creates its own
+  application without any card-level key. An application, once created, is
+  protected by its own key 0: only the site that created it can change or
+  delete it (`DeleteApplication` authenticated with that application's key 0).
+- **Open card:** factory card master key. Anyone with a reader can format the
+  card (a nuisance: the holder needs a new card or a rewrite; no access is
+  gained).
+- **PIN card (optional, recommended):** the card master key is
+  `Argon2id(PIN, "OpenCylinder card PIN v1" ‖ salt)`, 16 bytes, AES. PIN: at
+  least 6 digits; default cost t = 3, m = 64 MiB, p = 1. Formatting, changing
+  the card key and the card configuration (random UID) need the PIN. No
+  organisation keeps a master key, and any OpenCylinder manager can reset the
+  card with the PIN.
 
-**Recommendation:** DESFire **EV2/EV3 with DAM** for cards that carry several
-sites; EV1 for development and single-site use.
+The salt is stored on the card, in the **OpenCylinder info application**:
 
-### DAM in practice (implemented in the examples, verified on a DESFire EV3)
+| | |
+|---|---|
+| AID | `4F434F` ("OCO") |
+| Keys | 1 AES key = the card master key (so nobody can replace the salt without the PIN) |
+| File 0 | 32 bytes, plain, **free read**, write with key 0 |
+
+File 0 layout (little endian):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | magic `"OC"` |
+| 2 | 1 | version = 1 |
+| 3 | 1 | mode: 1 = PIN |
+| 4 | 1 | KDF: 1 = Argon2id |
+| 5 | 1 | time cost t |
+| 6 | 1 | log2(memory in KiB) |
+| 7 | 1 | parallelism p |
+| 8 | 16 | salt (random) |
+| 24 | 8 | reserved, 0 |
+
+Protecting a card:
+1. Create the info application and file 0.
+2. Write file 0.
+3. Set its key to the card key.
+4. Change the card master key (factory → AES card key, key version 1).
+5. Check that the factory key is refused.
+
+Removing the PIN deletes the info application and restores the factory key.
+The factory key must be restored as **plain DES zero without a key version**;
+2TDEA with a version byte was refused later with an integrity error (91 1E) on
+an EV3.
+
+**Junk applications.** Free create lets anyone holding the card to a reader
+add applications until the memory is full. That is a nuisance, not a security
+problem. The holder resets the card with the PIN, and each site writes its
+card again.
+
+### Why not DAM
+
+DESFire EV2/EV3 *Delegated Application Management* would let one **card
+issuer** keep the card master key and grant every other site a slot with a
+memory quota. That prevents junk applications, but it makes every site depend
+on the issuer:
+- no grant, no site;
+- no issuer, no new sites, ever;
+- only the issuer can reset the card;
+- the issuer must guard its keys for every card it ever handed out.
+
+OpenCylinder therefore does **not** use DAM. The mechanism is documented below
+and implemented in the examples, for anyone who needs it.
+
+### DAM in practice (alternative, not used by the manager; implemented in the examples, verified on a DESFire EV3)
 
 1. **Card owner, once per card:** set the three DAM keys at card level —
    `0x10` auth, `0x11` MAC, `0x12` ENC (2TDEA), authenticated with the card
@@ -221,9 +275,11 @@ application without ever holding the owner's DAM ENC/MAC keys.
 - The fixed 7-byte UID makes a card trackable. DESFire EV1 and later support a
   **random UID**, which this format supports via key 2 (see
   [Getting the real UID](#getting-the-real-uid-fixed-or-random-uid)).
-  A random-UID card must carry **at least one application whose UID key the
-  card owner knows** — otherwise even the owner cannot recover the real UID
-  and so cannot derive the card master key.
+  The holder switches it on with the PIN (`SetConfiguration` option 0,
+  bit 1; **irreversible**). Each site finds the real UID via key 2 of its own
+  application. A site that is not on the card yet needs the holder's PIN once
+  (`GetCardUID` with the card master key) to diversify its keys. The PIN card
+  key itself does not depend on the UID, because it uses the salt.
 
 ## How a cylinder decides (pseudocode)
 
@@ -276,12 +332,11 @@ known time and a known profile definition.
 
 Done at the encoder (desktop reader + management tool), never at the lock:
 
-1. **Random UID must still be off** — the real UID is visible.
-2. Card owner: authenticate to the card master key and replace the factory
-   key with the **per-card master key** derived from the owner's master
-   secret; forbid create/delete without it (EV1) or set up DAM (EV2/EV3).
-   (Skipped by a site that adds its application to a card owned by someone
-   else — it then uses free create or its DAM permission.)
+1. Know the real UID: on a fixed-UID card it is visible; on a random-UID card
+   it comes from `GetCardUID` with the holder's PIN (card master key).
+2. Nothing at card level: the site uses free create. (If the holder chooses
+   a PIN, the card is protected **after** the site application is written;
+   see [The card belongs to its holder](#the-card-belongs-to-its-holder-card-master-key).)
 3. Check the card's application list for a collision with the site AID,
    then create the site application with **3 AES keys**: key 0 (issuer) and
    key 1 (site read) diversified, key 2 (UID key) site-wide.

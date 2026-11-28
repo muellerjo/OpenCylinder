@@ -66,13 +66,12 @@ def _render(ctx: TenantContext, *, card=None, error=None, banner=None, plan=None
     rows = ST.writable_people(ctx, sel_site) if (card and card.get("present") and sel_site
                                                   and ctx.can("cards.issue")) else []
     from ..sharing import service as SH
-    card_owner = SH.owner(ctx)
-    modes = {s.id: SH.site_cards(ctx, s) for s in sites}
+    suggest = SH.suggest_pin(ctx)
     tpl = "reader/page.html" if full else "reader/station.html"
     return page(ctx.request, tpl, ctx=ctx, ready=_ready(ctx), card=card, error=error, banner=banner, plan=plan,
                 prefill=prefill, sites=sites, sel_site=sel_site, locks=locks, site_of=site_of, states=LOCK_STATES,
                 admin_warnings=admin_warnings, rows=rows, q="",
-                uid=card["uid"] if card and card.get("present") else "", card_owner=card_owner, modes=modes)
+                uid=card["uid"] if card and card.get("present") else "", suggest_pin=suggest)
 
 
 def _station(ctx, fn, f: dict):
@@ -139,7 +138,9 @@ def station_write_user(f: dict = Depends(form_body), ctx: TenantContext = Depend
     def go():
         site = ctx.site(_int(f.get("site")))
         person = ctx.get(Person, _int(f.get("person")), site)
-        return ST.write_user(ctx, site, person, f.get("uid", ""), replace=bool(f.get("replace")))
+        pin = f.get("pin", "") if f.get("protect") == "pin" else ""
+        return ST.write_user(ctx, site, person, f.get("uid", ""), replace=bool(f.get("replace")),
+                             pin=pin, pin2=f.get("pin2", ""), holder_pin=f.get("holder_pin", ""))
     return _station(ctx, go, {"site": f.get("site")})
 
 
@@ -165,9 +166,17 @@ def station_remove_app(f: dict = Depends(form_body), ctx: TenantContext = Depend
     return _station(ctx, lambda: ST.remove_app(ctx, f.get("uid", ""), f.get("aid", "")), f)
 
 
-@ui.post(BASE + "/prepare")
-def station_prepare(f: dict = Depends(form_body), ctx: TenantContext = Depends(READ)):
-    return _station(ctx, lambda: ST.prepare_card(ctx, f.get("uid", "")), {})
+@ui.post(BASE + "/pin/{action}")
+def station_pin(action: str, f: dict = Depends(form_body), ctx: TenantContext = Depends(READ)):
+    uid, pin = f.get("uid", ""), f.get("pin", "")
+    fn = {"protect": lambda: ST.pin_protect(ctx, uid, pin, f.get("pin2", "")),
+          "remove": lambda: ST.pin_remove(ctx, uid, pin),
+          "reset": lambda: ST.pin_reset(ctx, uid, pin),
+          "change": lambda: ST.pin_change(ctx, uid, pin, f.get("new", ""), f.get("new2", "")),
+          "random-uid": lambda: ST.pin_random_uid(ctx, uid, pin, f.get("confirm") == "1")}.get(action)
+    if fn is None:
+        return _station(ctx, lambda: (_ for _ in ()).throw(ValueError("unknown action")), {})
+    return _station(ctx, fn, {})
 
 
 @ui.post(BASE + "/erase")

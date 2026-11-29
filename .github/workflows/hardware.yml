@@ -29,6 +29,9 @@ jobs:
           for p in block motor_mount plate shims; do
             openscad --hardwarnings -o "/tmp/rig-$p.stl" -D "part=\"$p\"" hardware/mechanics/clutch-rig/clutch_rig.scad
           done
+          for p in stub carrier_balls sleeve keeper carrier_pins pin pin_cap; do
+            openscad --hardwarnings -o "/tmp/ret-$p.stl" -D "part=\"$p\"" hardware/mechanics/clutch-rig/retention.scad
+          done
       - name: coil footprint is reproducible
         run: |
           python3 hardware/antenna/gen_coil.py --out /tmp/coil.kicad_mod

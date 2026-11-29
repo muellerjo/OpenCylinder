@@ -151,6 +151,19 @@ the test rig whether 30/30 still fits or the body starts at 30/35.
 - Alternative to the ball lock (U&Z app manual): a **bayonet** — in the
   release position the knob comes off by turning while pulling. Compare both
   on the test rig (H3).
+- **Balls or pins** — the U&Z photo does not show which. The rig's retention
+  module ([`mechanics/clutch-rig/retention.scad`](mechanics/clutch-rig/retention.scad))
+  builds both on one stub with a ring groove (30° lead-in, **90° holding
+  flank** on the pull side):
+  - *balls*: 3 balls, a spring-loaded locking sleeve, and a spring-loaded
+    keeper that holds the balls out while no stub is in (quick-coupling
+    principle). The balls sit just outside the groove edge, so they can be
+    released under load; they **roll** when the knob turns.
+  - *pins*: 2 spring-loaded latch pins with a chamfered tip and a flat
+    holding face (latch-bolt principle). Simpler, flat contact, but they
+    **slide** in the groove when the knob turns.
+  - The motor only ever **pulls** the release (sleeve or pins) — a one-sided
+    link — so the knob still snaps on without power.
 - **Design load:** the retention must outlast the pull test of EN 15684 (to
   be looked up) and a slide hammer; the predetermined break point (D1 b)
   sits *behind* the retention, inside the body.
@@ -398,7 +411,7 @@ security, attack resistance) and EN 1303 for the mechanical part.
 |---|---|---|---|
 | H1 | Zephyr M1/M2 on the XIAO nRF54L15 + M5 unit | boards (ordered) | same card decisions as on the ESP32 |
 | H2 | antenna boards: 3–4 coil variants, NanoVNA, matching on the M5 unit / X-NUCLEO-NFC06A1 | gen_coil, ~€30 PCB order | read range with card and fob through 2.5 mm PC |
-| H3 | clutch test rig 2× scale (§3.7), incl. the 4 yoke positions and the ball-lock retention — **designed** ([`mechanics/clutch-rig/`](mechanics/clutch-rig/)), ball lock still to add | motor + leadscrew samples | engage < 300 ms, tip-to-tip handled, < 10 µAh per cycle; **decides D1** |
+| H3 | clutch test rig 2× scale (§3.7), incl. the 4 yoke positions and the knob retention (balls and pins) — **designed** ([`mechanics/clutch-rig/`](mechanics/clutch-rig/)) | motor + leadscrew samples | engage < 300 ms, tip-to-tip handled, < 10 µAh per cycle; **decides D1** |
 | H4 | rev A flat board (§6.1) | H1, H2 | M2–M4 firmware runs, sleep current measured |
 | H5 | mock-up v2: Ø 38 two-part knob (carrier + shell), snap-in on a body stub, yoke with 4 positions, D1 variant from H3, real motor | H3 | assembles by hand; snap-in holds; knob turns freely |
 | H6 | rev B Ø 32 mm boards in the mock-up v2 | H4, H5 | reads through the cap in the (metal) shell, clutch works on battery |

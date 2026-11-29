@@ -19,6 +19,13 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
     standard springs (inner Ø ≥ 5, outer Ø ≤ 15 mm), not large ones around
     the shaft.
   - Control rod: an M4 threaded rod from any hardware store (`rod_d`).
+  - Knob retention module (`retention.scad`) in two variants on one stub with
+    a ring groove: **balls** (locking sleeve plus a keeper that holds the
+    balls out until the stub is in) and **spring-loaded latch pins**. Both
+    snap on without power and release only when pulled (motor, position K).
+    The model checks that the balls can be released under load,
+    engagement, clearances and spring pockets, and prints every spring
+    length. Build guide with a 6-point measurement protocol.
   - All parts are closed solids and print without supports; small parts fit
     one 220 mm bed.
   - The model computes the spring force balance and refuses impossible

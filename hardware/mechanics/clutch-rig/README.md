@@ -10,7 +10,8 @@ motor energy before anything is shrunk to the 17 mm cylinder.
 ![The rig: crank (= knob), two bearing blocks (= cylinder body), cam hub with lever (red), dog ring (blue), rod head (green), motor with lead screw and yoke (purple)](rig-assembly.png)
 
 *Status: designed and checked in OpenSCAD (all parts closed solids, no
-supports needed); **not printed yet**.*
+supports needed), including the [knob retention](#knob-retention--the-second-module)
+in two variants; **not printed yet**.*
 
 ## How it works
 
@@ -165,10 +166,68 @@ openscad -o cam_hub-8t-30.stl -D 'part="cam_hub"' -D 'teeth=8' -D 'chamfer=30' c
 Write the results into an issue or a file `results-<date>.md` next to this
 README. They decide D1, the motor and the springs for the real lock (H5).
 
+## Knob retention — the second module
+
+The knob must **snap onto the cylinder by itself** and come off **only when
+the motor releases it** (disassembly right; design plan §3.4, decision S2). The
+latch sits in a ring groove, so the knob still turns. The U&Z module photo
+shows a small round element in the stub wall and an axially moving sleeve —
+balls or pins, it is not clear which. So the rig builds **both**, on the same
+stub ([`retention.scad`](retention.scad)):
+
+![Ball variant (left) and pin variant (right) on the shared stub](retention-variants.png)
+
+| | Balls (quick-coupling principle) | Pins (latch-bolt principle) |
+|---|---|---|
+| Latch | 3 steel balls Ø 6, held in the groove by a spring-loaded **locking sleeve** | 2 square pins 6 × 6, chamfered tip below, **flat holding face** above, each pushed in by a spring |
+| Snapping on | a spring-loaded **keeper** disc holds the balls out while no stub is in; the stub pushes it away, the balls drop into the groove, the sleeve snaps over them | the stub's lead-in chamfer pushes the pins back; they snap into the groove |
+| Holding | the balls sit 1.4 mm outside the groove edge: pull pushes them out at ≈ 27°, the sleeve takes that | flat face on the 90° flank: pull cannot push them out at all |
+| Release | pull the sleeve up 8.6 mm (later: the motor, yoke position K) | pull both pins out 2.4 mm |
+| When the knob turns | the balls **roll** in the groove | the pins **slide** in the groove |
+
+The stub (body side) has a 30° lead-in chamfer at the tip and a ring groove
+with a **90° holding flank** on the pull side and a 45° flank on the other.
+
+### Extra parts
+
+| Part | Count | Spec |
+|---|---|---|
+| Steel balls | 3 | Ø 6 mm (bicycle bearing balls) |
+| M3 × 35 screw + nut | 1 | the keeper's stop (head on top of the carrier) |
+| Keeper spring | 1 | inner Ø ≥ 3.5, outer Ø ≤ 11, free length ≈ 30 mm |
+| Sleeve springs | 3 | outer Ø ≤ 6, free length ≈ 26 mm |
+| Pin springs | 2 | inner Ø ≥ 6, outer Ø ≤ 10, free length ≈ 12 mm |
+| M3 self-tapping screws | 4 | the pin caps |
+
+The OpenSCAD console prints every spring's length at rest and compressed.
+
+### Print
+
+```bash
+for p in stub carrier_balls sleeve keeper carrier_pins pin pin_cap; do
+  openscad -o "stl/$p.stl" -D "part=\"$p\"" retention.scad      # pin and pin_cap: print 2
+done
+```
+
+### Measure
+
+| # | Test | How |
+|---|---|---|
+| R1 | **Snap-on force** | push the carrier onto the stub on a kitchen scale |
+| R2 | **Pull-off force, locked** | string loop through the two top holes, luggage scale; pull until something gives (stop at a sensible limit) |
+| R3 | **Turning friction** | locked; luggage scale in the lever hole (40 mm): force to turn |
+| R4 | **Release force, no load** | luggage scale on the sleeve lugs / pin eyes |
+| R5 | **Release under load** | hang a weight on the carrier (e.g. 2 kg), then release — does it still come off? what force? |
+| R6 | **Wear** | 500 turns by hand, repeat R2 and R3 |
+
+Balls or pins — and the force the motor needs for position K — follow from
+these numbers.
+
 ## Files
 
 | File | |
 |---|---|
 | [`clutch_rig.scad`](clutch_rig.scad) | the parametric model, all parts, assembly and section views (`part="section_open"`, `"section_engaged"`) |
-| [`export.sh`](export.sh) | exports every printable part to `stl/` |
-| `rig-assembly.png`, `rig-teeth.png` | renders |
+| [`retention.scad`](retention.scad) | the knob-retention module: shared stub, ball variant, pin variant |
+| [`export.sh`](export.sh) | exports every printable part of both modules to `stl/` |
+| `rig-assembly.png`, `rig-teeth.png`, `retention-variants.png` | renders |

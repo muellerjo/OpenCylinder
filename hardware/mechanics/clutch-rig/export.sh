@@ -7,7 +7,7 @@ for p in block motor_mount plate shims cam_hub slider sleeve rod_head crank coll
   echo "$p"
   openscad -q -o "stl/$p.stl" -D "part=\"$p\"" clutch_rig.scad
 done
-for p in stub carrier_balls sleeve keeper carrier_pins pin pin_cap; do
+for p in stub carrier_balls sleeve keeper carrier_pins pin pin_cap stub_bayonet carrier_bayonet; do
   echo "retention: $p"
   openscad -q -o "stl/retention-$p.stl" -D "part=\"$p\"" retention.scad
 done

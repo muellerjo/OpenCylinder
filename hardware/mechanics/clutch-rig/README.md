@@ -170,23 +170,24 @@ README. They decide D1, the motor and the springs for the real lock (H5).
 
 The knob must **snap onto the cylinder by itself** and come off **only when
 the motor releases it** (disassembly right; design plan §3.4, decision S2). The
-latch sits in a ring groove, so the knob still turns. The U&Z module photo
-shows a small round element in the stub wall and an axially moving sleeve —
-balls or pins, it is not clear which. So the rig builds **both**, on the same
-stub ([`retention.scad`](retention.scad)):
+latch sits in a ring groove, so the knob still turns. The rig builds **three**
+latch principles ([`retention.scad`](retention.scad)); the U&Z CX212x manual
+(knob mounted by "pushing in while turning", removed by "turning while
+pulling, in one position only") points to the bayonet:
 
-![Ball variant (left) and pin variant (right) on the shared stub](retention-variants.png)
+![Balls (top left), pins (top right), bayonet (bottom left), the bayonet stub with its entry slots (bottom right)](retention-variants.png)
 
-| | Balls (quick-coupling principle) | Pins (latch-bolt principle) |
-|---|---|---|
-| Latch | 3 steel balls Ø 6, held in the groove by a spring-loaded **locking sleeve** | 2 square pins 6 × 6, chamfered tip below, **flat holding face** above, each pushed in by a spring |
-| Snapping on | a spring-loaded **keeper** disc holds the balls out while no stub is in; the stub pushes it away, the balls drop into the groove, the sleeve snaps over them | the stub's lead-in chamfer pushes the pins back; they snap into the groove |
-| Holding | the balls sit 1.4 mm outside the groove edge: pull pushes them out at ≈ 27°, the sleeve takes that | flat face on the 90° flank: pull cannot push them out at all |
-| Release | pull the sleeve up 8.6 mm (later: the motor, yoke position K) | pull both pins out 2.4 mm |
-| When the knob turns | the balls **roll** in the groove | the pins **slide** in the groove |
+| | Balls (quick coupling) | Pins (latch bolt) | Bayonet |
+|---|---|---|---|
+| Latch | 3 steel balls Ø 6, held in the groove by a spring-loaded **locking sleeve** | 2 square pins 6 × 6, chamfered below, **flat holding face** above, spring-loaded | 2 **fixed lugs** (M4 grub screws) in the groove + 2 spring-loaded latch pins, 90° offset; the stub has 2 axial **entry slots** |
+| Mounting | a spring-loaded **keeper** holds the balls out until the stub pushes it away; the balls drop in, the sleeve snaps over them | the stub's chamfer pushes the pins back; they snap in | lugs into the slots, push (the latch pins snap in), turn |
+| Holding | balls 1.4 mm outside the groove edge: pull pushes them out at ≈ 27°, the sleeve takes that | flat face on the 90° flank | the steel lugs carry the load; at the slot angle the latch pins hold |
+| Release | pull the sleeve up 8.6 mm (later: motor, position K) | pull both pins out 2.4 mm | retract the latch pins, turn to the slot angle, pull — **one position only** |
+| Turning | balls **roll** | pins **slide** | lugs and pins slide |
 
 The stub (body side) has a 30° lead-in chamfer at the tip and a ring groove
-with a **90° holding flank** on the pull side and a 45° flank on the other.
+with a **90° holding flank** on the pull side and a 45° flank on the other;
+the bayonet stub is the same with two entry slots.
 
 ### Extra parts
 
@@ -197,15 +198,16 @@ with a **90° holding flank** on the pull side and a 45° flank on the other.
 | Keeper spring | 1 | inner Ø ≥ 3.5, outer Ø ≤ 11, free length ≈ 30 mm |
 | Sleeve springs | 3 | outer Ø ≤ 6, free length ≈ 26 mm |
 | Pin springs | 2 | inner Ø ≥ 6, outer Ø ≤ 10, free length ≈ 12 mm |
-| M3 self-tapping screws | 4 | the pin caps |
+| M3 self-tapping screws | 4 per pin variant | the pin caps |
+| M4 grub screws ≈ 12–13 mm + M4 nuts | 2 + 2 | bayonet lugs (protrusion adjustable) |
 
 The OpenSCAD console prints every spring's length at rest and compressed.
 
 ### Print
 
 ```bash
-for p in stub carrier_balls sleeve keeper carrier_pins pin pin_cap; do
-  openscad -o "stl/$p.stl" -D "part=\"$p\"" retention.scad      # pin and pin_cap: print 2
+for p in stub carrier_balls sleeve keeper carrier_pins pin pin_cap stub_bayonet carrier_bayonet; do
+  openscad -o "stl/$p.stl" -D "part=\"$p\"" retention.scad      # pin and pin_cap: 2 per pin/bayonet carrier
 done
 ```
 
@@ -220,14 +222,16 @@ done
 | R5 | **Release under load** | hang a weight on the carrier (e.g. 2 kg), then release — does it still come off? what force? |
 | R6 | **Wear** | 500 turns by hand, repeat R2 and R3 |
 
-Balls or pins — and the force the motor needs for position K — follow from
-these numbers.
+Balls, pins or bayonet — and the force the motor needs for position K —
+follow from these numbers. For the bayonet also note how easily the lugs find
+the slots when mounting, and whether the knob can leave at the slot angle with
+the latch pins released but no pull.
 
 ## Files
 
 | File | |
 |---|---|
 | [`clutch_rig.scad`](clutch_rig.scad) | the parametric model, all parts, assembly and section views (`part="section_open"`, `"section_engaged"`) |
-| [`retention.scad`](retention.scad) | the knob-retention module: shared stub, ball variant, pin variant |
+| [`retention.scad`](retention.scad) | the knob-retention module: stub (plain / with bayonet slots), ball, pin and bayonet variants |
 | [`export.sh`](export.sh) | exports every printable part of both modules to `stl/` |
 | `rig-assembly.png`, `rig-teeth.png`, `retention-variants.png` | renders |

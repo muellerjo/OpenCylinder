@@ -1,14 +1,19 @@
 // OpenCylinder — knob retention test module (design-plan §3.4, decision S2), 2x scale.
 // The knob snaps onto the cylinder body's front stub by itself and comes off only when the
 // motor releases the latch (disassembly right). The latch sits in a ring groove, so the knob
-// still turns freely. Two variants, because the U&Z photo does not show which one they use:
+// still turns freely. Three variants:
 //
 //   balls — 3 steel balls Ø 6, a spring-loaded locking sleeve, and a spring-loaded keeper disc
 //           that holds the balls out while no stub is inserted (like a hydraulic quick coupling)
 //   pins  — 2 square spring-loaded latch pins 6 x 6 with a chamfered tip and a flat holding face
 //           (the latch-bolt principle of a door latch)
+//   bayonet — 2 fixed lugs (M4 grub screws) carry the load in the ring groove; the stub has two
+//           axial entry slots; 2 latch pins (as above, 90° offset) stop the knob from leaving at
+//           the slot angle. Mount: lugs into the slots, push, turn. Remove: retract the latch
+//           pins (motor), turn to the slot angle, pull — "only in one position", as in the U&Z
+//           CX212x manual.
 //
-// Both use the same stub. Print the stub, then one carrier per variant with its small parts.
+// balls and pins use the plain stub; bayonet uses stub_bayonet (the same stub with two slots).
 //
 //   openscad -o stub.stl            -D 'part="stub"'            retention.scad
 //   openscad -o carrier_balls.stl   -D 'part="carrier_balls"'   retention.scad
@@ -17,7 +22,9 @@
 //   openscad -o carrier_pins.stl    -D 'part="carrier_pins"'    retention.scad
 //   openscad -o pin.stl             -D 'part="pin"'             retention.scad   (print 2)
 //   openscad -o pin_cap.stl         -D 'part="pin_cap"'         retention.scad   (print 2)
-//   previews: part = "balls" | "pins" | "section_balls" | "section_pins" | "balls_ready"
+//   openscad -o stub_bayonet.stl    -D 'part="stub_bayonet"'    retention.scad
+//   openscad -o carrier_bayonet.stl -D 'part="carrier_bayonet"' retention.scad   (+ 2 pins, 2 pin caps)
+//   previews: part = "balls" | "pins" | "bayonet" | "section_balls" | "section_pins" | "balls_ready"
 //
 // Coordinates: z is the stub axis, z = 0 the top of the stub's base flange (the "body front");
 // the knob carrier is pushed DOWN onto the stub. Pulling the knob off = moving it up.
@@ -60,6 +67,11 @@ pin_ch   = 2.6;      // chamfer of the pin tip on its lower (insertion) side
 pin_prot = 2.0;      // how far the pin reaches into the bore
 pin_n    = 2;
 
+// bayonet
+bay_lug_d  = 4;      // M4 grub screws as lugs (steel; protrusion adjustable)
+bay_slot_w = bay_lug_d + 0.8;
+bay_boss   = 7;      // boss outside the carrier wall: thread + M4 nut trap
+
 // --- derived --------------------------------------------------------------------------------
 R        = stub_d / 2;
 r_floor  = R - groove_d;
@@ -76,6 +88,10 @@ bc_ready = r_bore + ball_r;                        // centre while the keeper ho
 // pin: holding face just below the flank
 z_pin    = z_flank - 0.3 - pin_w / 2;              // pin centre
 pin_in_r = r_bore - pin_prot;                      // inner end radius of the pin
+
+// bayonet lug: its upper side just below the holding flank, its tip short of the groove floor
+bay_lug_z    = z_flank - bay_lug_d / 2 - 0.3;
+bay_lug_in_r = r_floor + 0.4;
 
 // carrier geometry (carrier coordinates = stub coordinates when seated)
 c_floor  = z_tip + keeper_t;                       // inner floor of the ball carrier (keeper between tip and floor)
@@ -107,6 +123,10 @@ assert(pin_in_r > r_floor + 0.1, "pin would rest on the groove floor");
 assert(R - pin_in_r >= 1.0, "pin engagement < 1 mm");
 assert(tip_ch > R - pin_in_r + 0.3 && tip_ch > R - (bc_lock - ball_r) + 0.3, "lead-in chamfer too small to push the latches out");
 assert(c_bottom > 1, "carrier would sit on the stub's flange");
+assert(bay_lug_in_r > r_floor + 0.2 && R - bay_lug_in_r >= 1, "bayonet lug: must reach ≥ 1 mm behind the flank, not touch the floor");
+assert(bay_lug_z - bay_lug_d / 2 > z_flank - groove_w, "bayonet lug does not fit the groove floor width");
+echo(str("BAYONET: lugs M4 reach ", R - bay_lug_in_r, " mm behind the flank; grub screw ≈ M4 × ",
+         ceil(c_or + bay_boss - bay_lug_in_r), " mm"));
 assert(spring_r - sleeve_spring_d / 2 > c_or + sleeve_cl + 0.6 && spring_r + sleeve_spring_d / 2 < sleeve_or - 0.6,
        "sleeve spring pockets break through the sleeve wall");
 assert(spring_r + sleeve_spring_d / 2 < flange_r - 0.5, "sleeve springs would miss the carrier's top flange");
@@ -122,7 +142,7 @@ echo(str("SLEEVE SPRINGS: 3 × outer Ø ≤ ", sleeve_spring_d - 0.5, ", length 
 // ------------------------------------------------------------------------------------------------
 // stub: base flange (screwed to the board) + stub with lead-in chamfer and ring groove
 
-module stub() {
+module stub(slots = false) {
     difference() {
         union() {
             translate([-32, -32, -5]) cube([64, 64, 5]);
@@ -137,6 +157,8 @@ module stub() {
         }
         for (x = [-25, 25], y = [-25, 25]) translate([x, y, -6]) cylinder(d = 4.5, h = 8, $fn = 24);
         translate([0, 0, -6]) cylinder(d = 8, h = 6);                          // lighter, saves filament
+        if (slots) for (a = [0, 180]) rotate(a)                               // bayonet entry slots, tip -> groove
+            translate([r_floor - 0.2, -bay_slot_w / 2, z_flank - eps]) cube([R - r_floor + 1, bay_slot_w, z_tip - z_flank + 1]);
     }
 }
 
@@ -209,20 +231,48 @@ module sleeve() {
 
 // --- pin variant ----------------------------------------------------------------------------------
 
-module carrier_pins() {
+module carrier_pins(offset = 0) {
     difference() {
         union() {
             carrier_body();
-            for (i = [0 : pin_n - 1]) rotate(i * 360 / pin_n)                 // bosses for the pins
+            for (i = [0 : pin_n - 1]) rotate(offset + i * 360 / pin_n)        // bosses for the pins
                 translate([r_bore, -9, z_pin - 8]) cube([c_or + 2 - r_bore, 18, 16]);
         }
         translate([0, 0, c_bottom - 1]) cylinder(d = bore, h = c_floor - c_bottom + 1);
-        for (i = [0 : pin_n - 1]) rotate(i * 360 / pin_n) {
+        for (i = [0 : pin_n - 1]) rotate(offset + i * 360 / pin_n) {
             translate([r_bore - 1, -(pin_w + 0.4) / 2, z_pin - (pin_w + 0.4) / 2]) cube([20, pin_w + 0.4, pin_w + 0.4]);
             for (s = [-1, 1]) translate([c_or + 2 - 8, s * 6.5, z_pin + s * 0]) rotate([0, 90, 0])
                 cylinder(d = 2.8, h = 9, $fn = 20);                            // cap screws (self-tapping M3)
         }
     }
+}
+
+// --- bayonet variant: latch pins at 90° / 270°, lugs (M4 grub screws) at 0° / 180° ----------------
+
+module carrier_bayonet() {
+    difference() {
+        union() {
+            carrier_pins(90);
+            for (a = [0, 180]) rotate(a)                                           // lug bosses
+                translate([r_bore, -6, bay_lug_z - 6]) cube([c_or + bay_boss - r_bore, 12, 12]);
+        }
+        translate([0, 0, c_bottom - 1]) cylinder(d = bore, h = c_floor - c_bottom + 1);
+        for (a = [0, 180]) rotate(a) translate([0, 0, bay_lug_z]) rotate([0, 90, 0]) {
+            translate([0, 0, r_bore - 1]) cylinder(d = 3.3, h = 20, $fn = 24);     // M4 thread (or through the nut)
+            translate([0, 0, c_or + bay_boss - 3.4]) rotate(30) cylinder(d = 7.6 / cos(30), h = 4, $fn = 6);   // M4 nut
+        }
+    }
+}
+
+module bayonet_assembly() {
+    color("lightsteelblue") stub(slots = true);
+    color("orange") carrier_bayonet();
+    for (i = [0 : pin_n - 1]) rotate(90 + i * 360 / pin_n) {
+        color("tomato") translate([0, 0, z_pin]) pin();
+        color("khaki") pin_cap();
+    }
+    color("dimgray") for (a = [0, 180]) rotate(a) translate([bay_lug_in_r, 0, bay_lug_z]) rotate([0, 90, 0])
+        cylinder(d = bay_lug_d, h = c_or + bay_boss - bay_lug_in_r - 0.5, $fn = 24);
 }
 
 // pin, modelled pointing +x (inwards = -x), rig position for the first pin
@@ -286,3 +336,6 @@ else if (part == "balls_ready") cut() balls_assembly(ready = true);
 else if (part == "section_balls") cut() balls_assembly();
 else if (part == "pins") pins_assembly();
 else if (part == "section_pins") cut() pins_assembly();
+else if (part == "stub_bayonet") translate([0, 0, 5]) stub(slots = true);
+else if (part == "carrier_bayonet") translate([0, 0, c_top]) rotate([180, 0, 0]) carrier_bayonet();
+else if (part == "bayonet") bayonet_assembly();

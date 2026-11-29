@@ -26,6 +26,10 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
     The model checks that the balls can be released under load,
     engagement, clearances and spring pockets, and prints every spring
     length. Build guide with a 6-point measurement protocol.
+  - Third retention variant: **bayonet** — fixed M4 lugs carry the load in
+    the ring groove, the stub has two entry slots, spring latch pins hold
+    the knob at the slot angle; removal only with the latch pins retracted,
+    at the slot angle (as the U&Z manual describes).
   - All parts are closed solids and print without supports; small parts fit
     one 220 mm bed.
   - The model computes the spring force balance and refuses impossible

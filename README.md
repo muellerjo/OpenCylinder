@@ -454,7 +454,7 @@ involved, verified on the bench.
 - [ ] D6/D7/D8: bare nRF54L15 chip, flat rev A bench board, Euro profile 30/30 — recommended, not yet confirmed
 - [ ] H2: antenna test boards, tuning with a VNA, read range through the cap
 - [x] H3 designed: clutch test rig (2× scale, OpenSCAD, printable without supports) with the four motor positions, parametric teeth and a spring force check — [`mechanics/clutch-rig/`](hardware/mechanics/clutch-rig/)
-- [x] H3 knob retention designed in two variants (balls with locking sleeve and keeper, or spring-loaded latch pins) on one stub with a ring groove
+- [x] H3 knob retention designed in three variants on one stub with a ring groove: balls with locking sleeve and keeper, spring-loaded latch pins, and a bayonet (fixed lugs + entry slots + latch pins)
 - [ ] H3 printed and measured: clutch (engage time and energy, tip to tip, release under torque, pulled-off knob) and retention (snap-on, pull-off, turning friction, release under load)
 - [ ] H4–H6: rev A board, mock-up v2, rev B Ø 32 mm boards in the knob
 - [ ] H7–H8: metal prototype, attack tests, encapsulated actuator

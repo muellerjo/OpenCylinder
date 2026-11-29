@@ -162,6 +162,11 @@ the test rig whether 30/30 still fits or the body starts at 30/35.
   - *pins*: 2 spring-loaded latch pins with a chamfered tip and a flat
     holding face (latch-bolt principle). Simpler, flat contact, but they
     **slide** in the groove when the knob turns.
+  - *bayonet*: 2 fixed lugs (steel screws) carry the load in the groove, the
+    stub has 2 axial entry slots, 2 spring latch pins (90° offset) hold the
+    knob at the slot angle. Removed only by retracting the latch pins, turning
+    to the slot angle and pulling — matches the U&Z CX212x manual ("turn while
+    pulling, one position only").
   - The motor only ever **pulls** the release (sleeve or pins) — a one-sided
     link — so the knob still snaps on without power.
 - **Design load:** the retention must outlast the pull test of EN 15684 (to

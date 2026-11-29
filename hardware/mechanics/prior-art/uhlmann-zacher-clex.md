@@ -141,6 +141,34 @@ Consequences for the earlier inferences:
   release cover, release knob — two separate authorisations (battery change,
   disassembly).
 
+## Correction 2026-11-29: the "ball" is a screw — parts kit and module photo together
+
+A zoom into the module photo shows a **hexagon socket** in the small round
+element (single red arrow): it is a **screw**, not a ball. It sits in a **flat
+bar running along the stub** — the flat tongue of the tube from the parts kit
+below. Read together (the user confirms the kit is the spare-part set for this
+knob module):
+
+| Kit part | Where it is in the module photo | Probable function |
+|---|---|---|
+| brass nut | brass tip at the top of the stub | runs on a **lead screw** turned by the motor: rotation → axial travel |
+| short spring | around the brass part at the top | the motor pushes **through a spring** (spring-preloaded engagement — the motor never stalls on a tooth; same as our engage spring) |
+| tube with flat tongue | the tube in the stub; the tongue = flat bar along the side, held by the hex screw | the **slider** (double red arrow); the tongue in its slot keeps it from turning; its angled tip: stop, or possibly a snap tongue (unverified) |
+| castellated crown ring | slotted ring at the stub end | one half of the **dog clutch** |
+| long spring | inside, not visible | **return spring** (decoupled by default) |
+
+Consequences: the photo is **no evidence for a ball lock**. The manual
+describes knob mounting as "push in while turning" and dismounting as "turn
+while pulling lightly, in one position only" → a **bayonet-like retention**
+released by the motor's dismount position. The whole drive (lead screw, nut,
+springs, slider, crown) fits in the **Ø 14 mm stub** — closer to our option
+D1 (a) than (b). Our rig tests both retention ideas regardless (balls and
+pins, `../clutch-rig/retention.scad`); a bayonet variant would be a third.
+
+The BlueID documentation adds the electronics side (AVR for the mechanics +
+nRF52 for BlueID, commissioning, motor-position commands): see
+[`docs/prior-art-blueid.md`](../../../docs/prior-art-blueid.md).
+
 ## Parts kit photo (source unknown, supplied by the user; my reading)
 
 Stored locally: `images-local/uz-parts-kit.png`. Five loose parts:
@@ -274,8 +302,9 @@ What it adds for OpenCylinder:
    housing teardown or the patent claims would tell.
 2. **Battery cover locked by the motor** (third actuator position) instead of a
    tool → adopted as a proposal for D4 in `../../design-plan.md`.
-3. **Ball-lock interlock**: cheap, compact way to let one axial bolt lock or
-   release several radial elements (cap latches, knob retention).
+3. ~~**Ball-lock interlock**~~ — the "ball" in the photo turned out to be a
+   screw (see the correction above). Ball locks remain one option for our own
+   design, not a confirmed U&Z feature.
 4. **Plug-on knob module** on a mechanical housing: electronics as one sealed,
    exchangeable unit; the housing (lengths 30/30, 30/35, …) stays mechanical.
 5. **Dirt is the failure mode** of the interlock: seal it, strong return
@@ -319,7 +348,8 @@ What it adds for OpenCylinder:
 
 - Where is the coupling — knob side or housing side? What happens to the
   stub if the knob is torn off?
-- How is the knob module retained on the housing (the ball lock?) and how is
-  it released for mounting (special tool, or card + motor)?
+- How is the knob module retained on the housing? The manual points to a
+  **bayonet** (push in while turning; turn while pulling in the dismount
+  position) — the exact geometry is still unknown. Released by card + motor.
 - Patents: search Espacenet for applicant "Uhlmann & Zacher GmbH" + Kupplung /
   Knauf / Batteriewechsel.

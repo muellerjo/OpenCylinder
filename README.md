@@ -15,6 +15,7 @@
   <a href="#-the-lock">The lock</a> ·
   <a href="#-a-tour-of-the-manager">Tour</a> ·
   <a href="#-honestly-what-works-today">What works today</a> ·
+  <a href="#-for-lock-manufacturers">For manufacturers</a> ·
   <a href="manager/README.md">Manager docs</a> ·
   <a href="spec/card-format.md">Card spec</a>
 </p>
@@ -327,6 +328,29 @@ python3 manager/app.py          # then open http://127.0.0.1:8243
 
 ---
 
+## 🏭 For lock manufacturers
+
+Build your products on OpenCylinder — your mechanics and electronics, an open
+card format and open software. **MIT licence: commercial use, closed or open,
+without asking and without fees.**
+
+| Building block | What it is | Status |
+|---|---|---|
+| [`libopencylinder`](libopencylinder/README.md) | the lock's card decision as a plain **C99 library** — no heap, no OS, no dependencies; compiles as C and C++ | ✅ 0.1: decision, time zones, profiles · ⏳ bundles, commissioning, DESFire session |
+| [Conformance vectors](conformance/README.md) | 43 language-neutral test cases every implementation must pass — yours too | ✅ the C library and the bench firmware pass all of them |
+| [Card drivers](docs/card-driver.md) | connect **your encoder or programming device** to the manager: one method, 13 typed operations, no Proxmark dialect | ✅ 0.1, the whole test suite runs through it |
+| [Manager API](manager/README.md) | REST API (OpenAPI) for people, cards, locks and card jobs | ✅ |
+| [Card format](spec/card-format.md) and [admin cards](spec/admin-card.md) | the contract between card, lock and software | ⚠️ **draft — not frozen yet**; every change of meaning bumps the card's `format_version` |
+| [Security policy](SECURITY.md) · [threat model](docs/threat-model.md) | private vulnerability reporting, coordinated disclosure, known open risks | ✅ |
+| [SBOM](docs/sbom.md) | CycloneDX per component and release — a starting point for the EU Cyber Resilience Act | ✅ third-party licences of library and manager: permissive only |
+
+> [!NOTE]
+> **Honest status:** the formats are not frozen and there are no certified
+> products yet. This is the right time to influence the format — open an issue
+> on GitHub.
+
+---
+
 ## 📋 Honestly: what works today
 
 | Part | Status | Details |
@@ -334,7 +358,8 @@ python3 manager/app.py          # then open http://127.0.0.1:8243
 | Card format, per-card keys, time profiles | ✅ works | [`spec/card-format.md`](spec/card-format.md) |
 | Several organisations on one card, holder PIN, backup code | ✅ works, verified on a real DESFire EV3 | [above](#-one-card-many-organisations) |
 | Random UID | ✅ verified on a real card — manager and lock | [log above](#what-the-lock-checks--in-about-100-ms) |
-| Manager: people, doors, cards, locks, access matrix, backup, server mode | ✅ works, 90 automated tests | [`manager/`](manager/README.md) |
+| Manager: people, doors, cards, locks, access matrix, backup, server mode | ✅ works, 94 automated tests | [`manager/`](manager/README.md) |
+| Lock decision as a C library for manufacturers | ✅ 0.1, conformance-tested | [`libopencylinder/`](libopencylinder/README.md) |
 | Signed maintenance cards, blacklist, lock commissioning | ✅ works on the bench lock | [`spec/admin-card.md`](spec/admin-card.md) (draft) |
 | Bench lock (ESP32-C3 + ST25R3916, LED + test output) | ✅ makes real decisions | [The lock](#-the-lock), [`firmware/`](firmware/) |
 | Production electronics (nRF54L15, low power, key storage) | 🚧 started — boards ordered, skeleton written | [`docs/production-path.md`](docs/production-path.md) |
@@ -405,8 +430,18 @@ involved, verified on the bench.
 - [x] Encoder agent for server installations — verified with the real card (2026-11-29)
 - [x] Database migrations (Alembic), automatic on start; changed requirements install themselves
 - [x] Backup/restore: database and key file kept separately; restore checks that the key opens the site keys and moves old data aside
+- [x] Card drivers: a structured interface (13 typed operations) to connect any encoder; the Proxmark3 is the reference driver, and the whole test suite also runs through it
 - [ ] OIDC login, scheduled backups
 - [ ] Elatec TWN4 as encoder (today: card reading only, [`tools/encoder/`](tools/encoder/))
+
+**For manufacturers**
+
+- [x] `libopencylinder` 0.1: the card decision in C99 (no heap, no OS), strict warnings, sanitizers, compiles as C++
+- [x] Conformance vectors `decisions-v1` (43 cases); reference, C library and bench firmware agree on all of them
+- [x] `SECURITY.md`, threat model, SBOM (CycloneDX) per release tag
+- [ ] `libopencylinder`: signed bundles, commissioning, DESFire session, with a platform interface for crypto and key storage
+- [ ] Conformance vectors for maintenance bundles and commissioning
+- [ ] Freeze the card format and admin-card spec (1.0)
 
 **Hardware** ([`hardware/`](hardware/))
 
@@ -468,6 +503,8 @@ specification itself is not public and was not read.*
 |---|---|---|
 | [`manager/`](manager/README.md) | **web application**: sites, doors, people, cards, locks — offline, multi-tenant | [`manager/VERSION`](manager/VERSION) |
 | [`firmware/`](firmware/) | bench lock firmware (PlatformIO, ESP32-C3) | [`firmware/VERSION`](firmware/VERSION) |
+| [`libopencylinder/`](libopencylinder/README.md) | the lock's card decision as a portable C99 library, for manufacturers | 0.1 |
+| [`conformance/`](conformance/README.md) | language-neutral test vectors for every implementation of the lock decision | `decisions-v1` |
 | [`firmware-zephyr/`](firmware-zephyr/) | production firmware for the nRF54L15 (Zephyr; skeleton) | [`firmware-zephyr/VERSION`](firmware-zephyr/VERSION) |
 | [`spec/`](spec/) | card format — the contract between lock and tools | `format_version` in the spec |
 | [`examples/`](examples/hospital/) | a fictional hospital and EMS station, plus Proxmark3 scripts | — |

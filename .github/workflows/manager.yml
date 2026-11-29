@@ -5,9 +5,9 @@ name: manager
 
 on:
   push:
-    paths: ["manager/**", "examples/**", "spec/**", ".github/workflows/manager.yml"]
+    paths: ["manager/**", "examples/**", "spec/**", "conformance/**", ".github/workflows/manager.yml"]
   pull_request:
-    paths: ["manager/**", "examples/**", "spec/**", ".github/workflows/manager.yml"]
+    paths: ["manager/**", "examples/**", "spec/**", "conformance/**", ".github/workflows/manager.yml"]
   workflow_dispatch:
 
 permissions:
@@ -28,3 +28,9 @@ jobs:
           cache-dependency-path: manager/pyproject.toml
       - run: pip install -e 'manager[dev]'
       - run: python -m pytest -q manager/tests
+      - name: conformance vectors match the reference implementation
+        run: python conformance/generate.py --check
+      - name: the whole suite again through the structured card-driver interface
+        run: python -m pytest -q manager/tests
+        env:
+          OCM_TEST_VIA_DRIVER: "1"

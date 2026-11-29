@@ -1,0 +1,25 @@
+# SBOM (CycloneDX) for every component, on every release tag (and on demand).
+name: sbom
+
+on:
+  push:
+    tags: ["*-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: pip install -r manager/requirements.txt
+      - run: python tools/sbom.py --out sbom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ github.ref_name }}
+          path: sbom/

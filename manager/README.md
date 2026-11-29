@@ -347,6 +347,7 @@ OCM_MODE=server OCM_DATA_DIR=/var/lib/ocmanager OCM_DATABASE_URL=postgresql+psyc
   - It runs only reader commands (`hf 14a info`, `hf mfdes …`) and refuses anything else.
   - Each operator's station uses that operator's agent.
   - Verified on the bench (2026-11-29): the real card read through the agent in 3.5 s.
+- **Other encoders:** a manufacturer's programming device connects through a **card driver** plug-in (one method, 13 typed operations): [`docs/card-driver.md`](../docs/card-driver.md).
 - Without an agent, card jobs can still be fetched through the API: `POST …/cards/{job}/plan {uid}`, then `POST …/cards/{job}/written`.
 
 ## Settings (environment, prefix `OCM_`)
@@ -359,6 +360,7 @@ OCM_MODE=server OCM_DATA_DIR=/var/lib/ocmanager OCM_DATABASE_URL=postgresql+psyc
 | `MASTER_KEY` | file | 32-byte hex KEK (instead of `master.key`) |
 | `MODULES` | `*` | Comma list of modules to load |
 | `PM3_PATH`, `PM3_PORT` | — | Local Proxmark3 encoder |
+| `CARD_DRIVER` | — | Another encoder through a card-driver plug-in ([`docs/card-driver.md`](../docs/card-driver.md)) |
 | `ALLOW_DEV_KEYS` | `true` | Allow importing the public bench test keys (set `false` in production) |
 
 ## Tests

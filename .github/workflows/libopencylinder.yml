@@ -1,0 +1,32 @@
+# libopencylinder: the lock decision as a plain C99 library for lock vendors.
+# Strict warnings, GCC and Clang, compiled as C++ too, sanitizers, and the
+# shared conformance vectors.
+name: libopencylinder
+
+on:
+  push:
+    paths: ["libopencylinder/**", "conformance/**", ".github/workflows/libopencylinder.yml"]
+  pull_request:
+    paths: ["libopencylinder/**", "conformance/**", ".github/workflows/libopencylinder.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        cc: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v5
+      - name: build and test (strict)
+        run: make -C libopencylinder CC=${{ matrix.cc }} test
+      - name: sanitizers
+        run: |
+          make -C libopencylinder clean
+          make -C libopencylinder CC=${{ matrix.cc }} \
+            CFLAGS="-std=c99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Wextra -Werror -Iinclude" test
+      - name: compiles as C++
+        run: for f in libopencylinder/src/*.c; do g++ -x c++ -std=c++11 -Wall -Wextra -Werror -Ilibopencylinder/include -c "$f" -o /dev/null; done

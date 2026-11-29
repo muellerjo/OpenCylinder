@@ -8,6 +8,24 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
 ## [Unreleased]
 
 ### Added
+- **For lock manufacturers:**
+  - `libopencylinder` 0.1: the lock's card decision as a C99 library (no
+    heap, no OS, no dependencies). It covers the header checks, door and zone
+    entries, time profiles incl. night shifts, POSIX time zones incl. the
+    southern hemisphere, and Y2038-safe dates. Built with strict warnings, GCC
+    and Clang, sanitizers, and also compiled as C++ (CI workflow
+    `libopencylinder`).
+  - Conformance vectors `conformance/decisions-v1` (43 cases, JSON + C
+    header), generated from the reference; CI checks they are up to date.
+    The C library and the bench firmware pass all 43.
+  - manager: card drivers, a structured interface (13 typed operations) to
+    connect any encoder through an entry point (`OCM_CARD_DRIVER`). The
+    Proxmark3 is the reference driver; CI runs the whole manager suite through
+    it as well.
+  - `SECURITY.md` (private reporting, coordinated disclosure),
+    `docs/threat-model.md` (incl. open risks such as relay attacks), and an
+    SBOM (CycloneDX) per release tag (`tools/sbom.py`, workflow `sbom`).
+  - README: section "For lock manufacturers".
 - README rewritten for newcomers.
   - Status up front.
   - "What is OpenCylinder?" in plain words.
@@ -209,6 +227,17 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
 - manager: version in `manager/VERSION` (tag `manager-vX.Y.Z`).
 - docs: README "Progress — done and open" checklist; versioning lists the
   manager and Zephyr firmware tags and the CI workflows.
+
+### Fixed
+- manager (reference decision) now follows the spec exactly; found by the new
+  conformance vectors. No card written by the manager was affected: it writes
+  only door and zone entries, at most 32.
+  - Unknown entry types are ignored (they were treated as zones).
+  - Cards may carry up to 64 entries (32 was the limit).
+  - An access list shorter than `entry_count` is refused as malformed, even
+    if an earlier entry would match.
+- docs: `lifecycle-and-security.md` described the card master key as the
+  organisation's; it belongs to the holder (PIN model).
 
 ## 2026-11-28 — first tagged baseline: `fw-v0.1.0`, `tools-v0.1.0`, `hw-v0.1.0`, `manager-v0.1.0`
 

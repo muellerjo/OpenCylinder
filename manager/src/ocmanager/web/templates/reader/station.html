@@ -10,7 +10,8 @@
     <span class="badge bad">no reader</span>
     <span class="small">Install the Proxmark3 client in <code>~/proxmark3</code> (found automatically) or start with <code>OCM_PM3_PATH=…</code> — or, with the manager on a server, start the <a href="/account">encoder agent</a> on your PC.</span>
   {% else %}
-    <span class="badge ok" {% if reader and reader[0] == "agent" %}title="the Proxmark3 at your encoder PC, connected through the encoder agent"{% endif %}>Proxmark3{% if reader and reader[0] == "agent" %} · {{ reader[1] }}{% endif %}</span>
+    {% if reader and reader[0] == "driver" %}<span class="badge ok" title="card driver plug-in (OCM_CARD_DRIVER)">Encoder · {{ reader[1] }}</span>
+    {% else %}<span class="badge ok" {% if reader and reader[0] == "agent" %}title="the Proxmark3 at your encoder PC, connected through the encoder agent"{% endif %}>Proxmark3{% if reader and reader[0] == "agent" %} · {{ reader[1] }}{% endif %}</span>{% endif %}
     {% if present %}<span>Card <b class="mono">{{ card.uid if card.uid_known else "with hidden UID" }}</b> <span class="muted small">{{ card.type }}</span>
       {% for a in card.apps %}{{ ac.chip(a) }} {% else %}<span class="badge">empty</span>{% endfor %}</span>
     {% elif card is not none %}<span class="muted">No card on the reader — put one on, it is detected automatically.</span>

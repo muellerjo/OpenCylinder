@@ -16,9 +16,11 @@ Two separate keys, never mixed:
   field cannot be used to rewrite genuine cards. Also diversified per card.
 - **UID key** (AES-128, site-wide) — only lets locks and encoder read the real
   UID of a random-UID card (`GetCardUID`); no file rights.
-- **Card master key** — owned by the cardholder or issuing organisation,
-  diversified per card from one master secret; never left at the factory
-  default on real cards (`spec/card-format.md`).
+- **Card master key** — belongs to the **cardholder**: either the factory key
+  (open card — anyone can erase it, nobody can read any site's data) or
+  derived from the holder's PIN (PIN card — erase, reset and random UID only
+  with the PIN or the printed backup code). No organisation keeps it
+  (`spec/card-format.md`, "The card belongs to its holder").
 - **Admin key** (AES-128) — authorises *management* actions on a lock
   (commission, blacklist, time, decommission). Distinct from the site key, so a
   normal user card can never perform admin operations.

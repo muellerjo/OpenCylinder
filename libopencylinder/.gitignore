@@ -1,0 +1,4 @@
+*.o
+*.a
+tests/test_unit
+tests/test_conformance

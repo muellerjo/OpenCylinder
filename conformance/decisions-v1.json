@@ -1,0 +1,555 @@
+{
+ "format": "opencylinder-decision-vectors/1",
+ "spec": "spec/card-format.md (format version 1), spec/time-profiles.md",
+ "decisions": [
+  "open",
+  "unknown_format",
+  "malformed",
+  "time_unknown",
+  "expired",
+  "blacklisted",
+  "not_at_this_time",
+  "no_right"
+ ],
+ "locks": [
+  {
+   "door": 4,
+   "zones": [
+    3,
+    4
+   ],
+   "blacklist": [
+    2001,
+    7
+   ],
+   "tz_posix": "CET-1CEST,M3.5.0,M10.5.0/3",
+   "tz_iana": "Europe/Berlin",
+   "profiles": [
+    {
+     "id": 1,
+     "days": 31,
+     "intervals": [
+      [
+       360,
+       1200
+      ]
+     ]
+    },
+    {
+     "id": 2,
+     "days": 1,
+     "intervals": [
+      [
+       1320,
+       360
+      ]
+     ]
+    },
+    {
+     "id": 3,
+     "days": 96,
+     "intervals": [
+      [
+       480,
+       720
+      ],
+      [
+       840,
+       1080
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "door": 9,
+   "zones": [],
+   "blacklist": [],
+   "tz_posix": "UTC0",
+   "tz_iana": "UTC",
+   "profiles": []
+  },
+  {
+   "door": 1,
+   "zones": [
+    100
+   ],
+   "blacklist": [],
+   "tz_posix": "AEST-10AEDT,M10.1.0,M4.1.0/3",
+   "tz_iana": "Australia/Sydney",
+   "profiles": [
+    {
+     "id": 1,
+     "days": 31,
+     "intervals": [
+      [
+       480,
+       1020
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "vectors": [
+  {
+   "name": "open: door entry, always",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "open",
+   "match": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "open: zone entry, always",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02030000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "open",
+   "match": [
+    2,
+    3
+   ]
+  },
+  {
+   "name": "no right: other door and zone",
+   "lock": 0,
+   "file0": "01020000E903000000000000803BB16A",
+   "file1": "0105000002070000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "no_right"
+  },
+  {
+   "name": "unknown entry type is ignored (type 0x03 naming zone 3)",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "03030000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "no_right"
+  },
+  {
+   "name": "door ID is not a zone ID (door 3 entry, lock in zone 3)",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01030000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "no_right"
+  },
+  {
+   "name": "unknown format version 2",
+   "lock": 0,
+   "file0": "02010000E903000000000000803BB16A",
+   "file1": "01040000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "unknown_format"
+  },
+  {
+   "name": "malformed: entry_count 65 > 64",
+   "lock": 0,
+   "file0": "01410000E903000000000000803BB16A",
+   "file1": "01040000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "malformed"
+  },
+  {
+   "name": "64 entries is allowed, match in the last one",
+   "lock": 0,
+   "file0": "01400000E903000000000000803BB16A",
+   "file1": "016400000165000001660000016700000168000001690000016A0000016B0000016C0000016D0000016E0000016F000001700000017100000172000001730000017400000175000001760000017700000178000001790000017A0000017B0000017C0000017D0000017E0000017F000001800000018100000182000001830000018400000185000001860000018700000188000001890000018A0000018B0000018C0000018D0000018E0000018F000001900000019100000192000001930000019400000195000001960000019700000198000001990000019A0000019B0000019C0000019D0000019E0000019F000001A0000001A1000001A2000001040000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "open",
+   "match": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "malformed: entry_count 2, access list has only 1 entry",
+   "lock": 0,
+   "file0": "01020000E903000000000000803BB16A",
+   "file1": "01040000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "malformed"
+  },
+  {
+   "name": "expired one second ago",
+   "lock": 0,
+   "file0": "01010000E90300000F52056B803BB16A",
+   "file1": "01040000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "expired"
+  },
+  {
+   "name": "valid until exactly now: still valid",
+   "lock": 0,
+   "file0": "01010000E90300001052056B803BB16A",
+   "file1": "01040000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "open",
+   "match": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "time unknown + card with expiry: refused",
+   "lock": 0,
+   "file0": "01010000E90300001052056B803BB16A",
+   "file1": "01040000",
+   "time_known": false,
+   "now": 0,
+   "expected": "time_unknown"
+  },
+  {
+   "name": "time unknown + no expiry + profile 0: open",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040000",
+   "time_known": false,
+   "now": 0,
+   "expected": "open",
+   "match": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "time unknown + profile 1: refused (fail closed)",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": false,
+   "now": 0,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "blacklisted credential",
+   "lock": 0,
+   "file0": "01010000D107000000000000803BB16A",
+   "file1": "01040000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "blacklisted"
+  },
+  {
+   "name": "expired and blacklisted: expired (expiry is checked first)",
+   "lock": 0,
+   "file0": "01010000D10700000F52056B803BB16A",
+   "file1": "01040000",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "expired"
+  },
+  {
+   "name": "profile 1 (Mon-Fri 06-20) Tue 10:00",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "open",
+   "match": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "profile 1 Tue 05:59",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": true,
+   "now": 1795496340,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "profile 1 Tue 06:00 (from is inclusive)",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": true,
+   "now": 1795496400,
+   "expected": "open",
+   "match": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "profile 1 Tue 20:00 (to is exclusive)",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": true,
+   "now": 1795546800,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "profile 1 Sat 10:00",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": true,
+   "now": 1795856400,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "night profile 2 (Mon 22-06) Mon 23:00",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02040002",
+   "time_known": true,
+   "now": 1795471200,
+   "expected": "open",
+   "match": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "night profile 2 Tue 03:00 (belongs to Monday)",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02040002",
+   "time_known": true,
+   "now": 1795485600,
+   "expected": "open",
+   "match": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "night profile 2 Tue 06:00 (ended)",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02040002",
+   "time_known": true,
+   "now": 1795496400,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "night profile 2 Mon 03:00 (Sunday night not included)",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02040002",
+   "time_known": true,
+   "now": 1795399200,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "night profile 2 Tue 23:00",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02040002",
+   "time_known": true,
+   "now": 1795557600,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "profile 3 second interval Sat 15:00",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040003",
+   "time_known": true,
+   "now": 1795874400,
+   "expected": "open",
+   "match": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "profile 3 between intervals Sat 13:00",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040003",
+   "time_known": true,
+   "now": 1795867200,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "unknown profile 9: refused (fail closed)",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040009",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "first matching entry blocked by profile, second opens",
+   "lock": 0,
+   "file0": "01020000E903000000000000803BB16A",
+   "file1": "0104000302030001",
+   "time_known": true,
+   "now": 1795510800,
+   "expected": "open",
+   "match": [
+    2,
+    3
+   ]
+  },
+  {
+   "name": "DST: Mon 2026-03-30 04:30 UTC = 06:30 CEST, profile 1 open",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": true,
+   "now": 1774845000,
+   "expected": "open",
+   "match": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "DST: Mon 2026-03-30 03:59 UTC = 05:59 CEST, profile 1 closed",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": true,
+   "now": 1774843140,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "DST end: Mon 2026-10-26 05:00 UTC = 06:00 CET, profile 1 open",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": true,
+   "now": 1792990800,
+   "expected": "open",
+   "match": [
+    1,
+    4
+   ]
+  },
+  {
+   "name": "DST end: Mon 2026-10-26 04:59 UTC = 05:59 CET, profile 1 closed",
+   "lock": 0,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01040001",
+   "time_known": true,
+   "now": 1792990740,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "UTC lock: door entry",
+   "lock": 1,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01090000",
+   "time_known": true,
+   "now": 1795514400,
+   "expected": "open",
+   "match": [
+    1,
+    9
+   ]
+  },
+  {
+   "name": "UTC lock without zones: zone entry",
+   "lock": 1,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02090000",
+   "time_known": true,
+   "now": 1795514400,
+   "expected": "no_right"
+  },
+  {
+   "name": "UTC lock without profile definitions: profile 1 refused",
+   "lock": 1,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "01090001",
+   "time_known": true,
+   "now": 1795514400,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "largest credential and expiry values",
+   "lock": 1,
+   "file0": "01010000FFFFFFFFFFFFFFFF803BB16A",
+   "file1": "01090000",
+   "time_known": true,
+   "now": 1795514400,
+   "expected": "open",
+   "match": [
+    1,
+    9
+   ]
+  },
+  {
+   "name": "after 2038: expiry 2042, now 2039",
+   "lock": 1,
+   "file0": "01010000E903000000376E87803BB16A",
+   "file1": "01090000",
+   "time_known": true,
+   "now": 2190542400,
+   "expected": "open",
+   "match": [
+    1,
+    9
+   ]
+  },
+  {
+   "name": "after 2038: expired 2040, now 2041",
+   "lock": 1,
+   "file0": "01010000E9030000807EAA83803BB16A",
+   "file1": "01090000",
+   "time_known": true,
+   "now": 2253700800,
+   "expected": "expired"
+  },
+  {
+   "name": "southern DST: Sydney Mon 2026-11-23 08:00 AEDT, profile open",
+   "lock": 2,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02640001",
+   "time_known": true,
+   "now": 1795381200,
+   "expected": "open",
+   "match": [
+    2,
+    100
+   ]
+  },
+  {
+   "name": "southern DST: Sydney Mon 2026-11-23 07:59 AEDT, profile closed",
+   "lock": 2,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02640001",
+   "time_known": true,
+   "now": 1795381140,
+   "expected": "not_at_this_time"
+  },
+  {
+   "name": "southern winter: Sydney Mon 2026-06-22 16:59 AEST, profile open",
+   "lock": 2,
+   "file0": "01010000E903000000000000803BB16A",
+   "file1": "02640001",
+   "time_known": true,
+   "now": 1782111540,
+   "expected": "open",
+   "match": [
+    2,
+    100
+   ]
+  }
+ ]
+}

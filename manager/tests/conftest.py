@@ -12,6 +12,23 @@ HOSPITAL = REPO / "examples" / "hospital"
 PW = "correct-horse-battery"
 
 
+@pytest.fixture(autouse=True)
+def _via_card_driver(monkeypatch):
+    """OCM_TEST_VIA_DRIVER=1: every card access goes through the structured CardDriver interface
+    (manager commands -> Op -> Pm3Driver -> simulated card -> OpResult -> parsers)."""
+    import os
+    if os.environ.get("OCM_TEST_VIA_DRIVER") != "1":
+        return
+    from ocmanager.modules.reader import service as R
+    from ocmanager.modules.reader.driver import DriverReader, Pm3Driver
+    orig = R.get_reader
+
+    def wrapped(ctx):
+        r = orig(ctx)
+        return r if isinstance(r, DriverReader) else DriverReader(Pm3Driver(r.batch))
+    monkeypatch.setattr(R, "get_reader", wrapped)
+
+
 @pytest.fixture
 def app(tmp_path):
     return create_app(Settings(data_dir=tmp_path, allow_dev_keys=True))

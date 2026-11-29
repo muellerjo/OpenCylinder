@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     modules: str = "*"                          # comma list of module names, "*" = all
     pm3_path: str | None = None                 # Proxmark3 client: enables the local encoder
     pm3_port: str | None = None
+    card_driver: str | None = None              # a plug-in encoder (entry point group ocmanager.card_drivers)
     allow_dev_keys: bool = True                 # allow importing the public bench test keys
 
     @property

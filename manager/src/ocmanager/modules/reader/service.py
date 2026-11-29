@@ -135,6 +135,8 @@ def reader_kind(ctx: TenantContext) -> tuple[str, str] | None:
     name = broker(app).online(ctx.operator.id)
     if name:
         return ("agent", name)
+    if app.state.settings.card_driver:
+        return ("driver", app.state.settings.card_driver)
     if app.state.settings.pm3_path:
         return ("local", app.state.settings.pm3_path)
     return None
@@ -149,6 +151,12 @@ def get_reader(ctx: TenantContext):
         from .agent import RemoteReader
         return RemoteReader(broker(app), ctx.operator.id, kind[1])
     st = app.state.settings
+    if st.card_driver:
+        from .driver import DriverReader, load_driver
+        with _BROKER_LOCK:
+            if getattr(app.state, "card_driver_reader", None) is None:
+                app.state.card_driver_reader = DriverReader(load_driver(st.card_driver, st))
+        return app.state.card_driver_reader
     if not st.pm3_path:
         raise HTTPException(400, "no reader: no Proxmark3 on this machine and no encoder agent connected for you "
                                  "(start it on your encoder PC: python3 manager/agent.py --server … --token …)")

@@ -4,9 +4,9 @@ name: firmware
 
 on:
   push:
-    paths: ["firmware/**", "spec/**", ".github/workflows/firmware.yml"]
+    paths: ["firmware/**", "spec/**", "conformance/**", ".github/workflows/firmware.yml"]
   pull_request:
-    paths: ["firmware/**", "spec/**", ".github/workflows/firmware.yml"]
+    paths: ["firmware/**", "spec/**", "conformance/**", ".github/workflows/firmware.yml"]
   workflow_dispatch:
 
 permissions:

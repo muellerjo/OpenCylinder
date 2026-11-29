@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from .card import DAYS, FORMAT_VERSION, MAX_ENTRIES, TYPE_DOOR
+from .card import DAYS, FORMAT_VERSION, TYPE_DOOR, TYPE_ZONE
+
+MAX_ENTRIES_ON_CARD = 64       # spec: file 1 up to 256 bytes (the manager writes 128 = 32 entries)
 
 OPEN, NO_RIGHT, PROFILE, EXPIRED, BLACKLISTED, NO_TIME = "open", "none", "profile", "expired", \
     "blacklisted", "notime"
@@ -42,7 +44,7 @@ class LockModel:
         version, count, _r, cred, valid_until, _issued = struct.unpack("<BBHIII", file0)
         if version != FORMAT_VERSION:
             return NO_RIGHT, f"unknown format_version {version}"
-        if count > MAX_ENTRIES:
+        if count > MAX_ENTRIES_ON_CARD:
             return NO_RIGHT, "malformed entry_count"
         if valid_until and now is None:
             return NO_TIME, "time unknown and card has an expiry"
@@ -50,10 +52,13 @@ class LockModel:
             return EXPIRED, "card expired"
         if cred in self.blacklist:
             return BLACKLISTED, "credential blacklisted"
+        if len(file1) < 4 * count:                         # the whole access list must be there
+            return NO_RIGHT, "malformed card record"
         blocked = False
         for i in range(count):
             kind, target, profile = struct.unpack_from("<BHB", file1, 4 * i)
-            if (kind == TYPE_DOOR and target == self.door_id) or (kind != TYPE_DOOR and target in self.zones):
+            # spec: 0x01 door, 0x02 zone, any other type is ignored
+            if (kind == TYPE_DOOR and target == self.door_id) or (kind == TYPE_ZONE and target in self.zones):
                 if self.profile_allows(profile, now):
                     what = "door" if kind == TYPE_DOOR else "zone"
                     return OPEN, f"{what} {target}" + (f", profile {profile}" if profile else "")

@@ -1,298 +1,364 @@
-# OpenCylinder
+<p align="center">
+  <img src="manager/src/ocmanager/web/static/logo.svg" width="96" alt="OpenCylinder logo">
+</p>
 
-Open source smart lock — hardware, firmware and software — for an electronic
-Euro-profile cylinder that **you** own end to end: your cards, your keys, your
-commissioning. Offline by default — no radio, no cloud, no vendor; online
-components are optional additions ([`docs/online-architecture.md`](docs/online-architecture.md)).
+<h1 align="center">OpenCylinder</h1>
 
-> **Status: early development.** Nothing here is secure for a real door yet.
-> See [Security status](#security-status).
+<p align="center">
+  <b>An open-source electronic door cylinder — lock, cards and management software — that you own end to end.</b><br>
+  Your cards. Your keys. Your locks. Offline. No vendor, no cloud, no licence.
+</p>
 
-## One card. Many organisations. No vendor.
+<p align="center">
+  <a href="#-try-it-in-2-minutes">Try it</a> ·
+  <a href="#-one-card-many-organisations">One card, many organisations</a> ·
+  <a href="#-the-lock">The lock</a> ·
+  <a href="#-a-tour-of-the-manager">Tour</a> ·
+  <a href="#-honestly-what-works-today">What works today</a> ·
+  <a href="manager/README.md">Manager docs</a> ·
+  <a href="spec/card-format.md">Card spec</a>
+</p>
+
+> [!WARNING]
+> **Early development — not for a real door yet.** The card system and the
+> management software work and are tested on real cards and a bench lock. The
+> lock hardware (motor, clutch, housing, battery) is still being designed, and
+> keys are not yet in hardware key storage. See
+> [What works today](#-honestly-what-works-today) and [Security status](#security-status).
+
+---
+
+## What is OpenCylinder?
+
+An electronic **Euro-profile cylinder** (the part of a door lock you put the key
+into) that opens with a **contactless card** (MIFARE DESFire), plus everything
+around it:
+
+| | |
+|---|---|
+| 🔩 **The lock** | Reads the card, checks the access rights stored on it, and couples the knob. Works **offline**: no cable, no radio. |
+| 🪪 **The cards** | Standard DESFire cards. The access rights live **on the card**, encrypted with **your** keys. |
+| 🖥️ **The manager** | A web application on your own computer (or server): people, doors, time profiles, writing cards, commissioning locks. |
+
+Everything — hardware, firmware, software, the card format — is open source.
+Commercial systems keep the most important step for themselves: putting keys
+into the lock. With OpenCylinder **you** do that, with your own tools
+([why that matters](docs/commissioning.md)).
+
+![The card station: put a card on the reader, see everything on it, write it](manager/docs/screenshots/15-station-pin.png)
+
+---
+
+## ⭐ One card. Many organisations.
 
 **This is what OpenCylinder is about.** The hospital you work at, the EMS
 station you volunteer for and your own front door can **each run their own
-OpenCylinder**, entirely separately and entirely offline. You carry **one card**
-for all of them.
+OpenCylinder** — completely separately, completely offline. You carry **one
+card** for all of them.
 
 ```
-                ┌───────────────── one DESFire EV2/EV3 card ─────────────────┐
-                │  Hospital      own keys   → hospital doors                 │
-                │  EMS station   own keys   → vehicle hall, station          │
-                │  Home          own keys   → your front door                │
-                └────────────────────────────────────────────────────────────┘
-   Hospital manager          EMS station manager          your manager
-   (own installation)        (own installation)           (own installation)
-          └──────────── nothing is exchanged between them ─────────────┘
+              ┌──────────────── one DESFire card ────────────────┐
+              │  Hospital      own keys  →  hospital doors       │
+              │  EMS station   own keys  →  vehicle hall         │
+              │  Home          own keys  →  your front door      │
+              └──────────────────────────────────────────────────┘
+   Hospital manager        EMS station manager        your manager
+          └─────────── nothing is exchanged between them ──────────┘
 ```
 
-- **Separate systems, one card.** Each organisation writes its own application
-  onto the card, with its own keys. None of them can read, change or forge
-  another's application, and the chip itself enforces this.
-- **Nothing to exchange, nobody to ask.** No shared server, no shared database,
-  no shared keys, no grants, no network between the organisations.
-  - Every organisation **adds its site to any card by itself**, whoever handed
-    the card out.
-  - The **application numbers** are chosen at random by each manager, so they
-    don't collide.
-- **No vendor and no issuer in the middle.** With commercial systems, a second
-  organisation on the same card means the same vendor, a licence, or a second
-  card. With OpenCylinder, anyone can run their own site, now and in 20 years,
-  and no organisation depends on another one.
+> [!TIP]
+> **Nobody has to be asked, nothing has to be exchanged.** Each organisation
+> adds its own site to any card by itself — whoever handed the card out. No
+> shared server, no shared keys, no contract, no vendor. The chip itself keeps
+> the applications apart: nobody can read, change or forge another
+> organisation's data.
 
 ### The card belongs to its holder
 
-The chip's own rules do the work (DESFire *free create*, card key settings
-`0x0F`):
+Not to an organisation, not to a vendor. The holder decides, per card:
 
-| | open card | 🔒 PIN card (recommended) |
+| | Open card | 🔒 PIN card *(recommended)* |
 |---|---|---|
-| Add a site | any organisation, by itself | any organisation, by itself |
-| Read / change a site's data | only that site | only that site |
-| Remove a site's application | only that site (with its own key) | only that site (with its own key) |
-| Erase the whole card | **anyone with a reader** | only with the **holder's PIN**, at any manager |
-| Change / remove the PIN, random UID | — | only with the holder's PIN |
-| Forgotten PIN | — | the printed backup code works instead; without it the card keeps working everywhere, it just can never be erased |
+| Any organisation adds its site | ✅ by itself | ✅ by itself |
+| Read or change a site's data | only that site | only that site |
+| Remove a site from the card | only that site | only that site |
+| **Erase the whole card** | ⚠️ anyone with a reader | only with the **holder's PIN** — at any OpenCylinder manager |
+| Forgotten PIN | — | the printed **backup code** works instead |
+| **Random UID** (privacy, optional) | not offered — would hide nothing | the card can no longer be tracked by its serial number |
 
-- **The PIN is optional.** The holder decides for each card in the card
-  station; the organisation only sets what is preselected.
-- **Nobody keeps a master key.** The card master key is derived from the
-  holder's PIN (Argon2id, 64 MiB) with a random salt that lives in a small,
-  freely readable info application on the card. So *every* OpenCylinder
-  manager can reset the card with the PIN, and none can without it.
-- **Optional backup code:** a printed 20-character code that works instead of
-  the PIN, so a forgotten PIN is not the end of the card.
-- **Optional random UID** (privacy, irreversible): the card answers every
-  reader with a new random ID, so it can't be tracked by its UID. OpenCylinder
-  locks and managers still find the real UID through their own application;
-  a new organisation needs the holder's PIN once to add its site. Verified on
-  a real EV3.
+<details>
+<summary><b>How the PIN works — and why no organisation keeps a master key</b></summary>
 
-**Verified on a real DESFire EV3** (2026-11-28): a card written with a PIN; a
-stranger could add his own application, but neither delete the hospital's
-application nor erase the card; a wrong PIN was refused; the right PIN reset
-the card to an empty factory card at the manager.
+- The card's master key is computed **from the holder's PIN** (Argon2id, 64 MiB)
+  and a random salt stored openly on the card. So *every* OpenCylinder manager
+  can reset the card with the PIN, and *none* can without it.
+- The optional **backup code** (20 characters, printed once) unlocks a copy of
+  the card key stored on the card. The PIN itself is stored nowhere.
+- **Random UID** makes the card answer every reader with a new random number.
+  OpenCylinder locks and managers still recognise it through their own
+  application. It is irreversible.
+- Details: [`spec/card-format.md`](spec/card-format.md#the-card-belongs-to-its-holder-card-master-key).
+
+</details>
+
+> [!NOTE]
+> **Verified on a real DESFire EV3** (2026-11-28/29):
+> - A stranger with a reader could add his own application to a PIN card, but
+>   could neither delete the hospital's application nor erase the card.
+> - A wrong PIN was refused; the right PIN reset the card.
+> - With random UID switched on, the manager still found the real card and
+>   decoded it completely.
+
+| Shared cards in the manager | Writing a card: the holder chooses PIN or open |
+|---|---|
+| ![Shared cards page](manager/docs/screenshots/14-sharing-top.png) | ![Card station with the PIN choice](manager/docs/screenshots/15-station-pin.png) |
 
 ### Why OpenCylinder does not use DAM
 
-DESFire EV2/EV3 also offers *Delegated Application Management* (DAM): one
-organisation, the **card issuer**, keeps the card master key and hands every
-other organisation a signed slot with a memory quota. We built it, verified
-it on a real card, and then **decided against it**:
+> [!IMPORTANT]
+> DESFire EV2/EV3 cards also offer *Delegated Application Management* (DAM):
+> one organisation — the **card issuer** — keeps control of the card and grants
+> every other organisation a slot. We built it, verified it on a real card, and
+> then **decided against it on purpose.**
 
-- **DAM puts an issuer in the middle.** Every other organisation needs its
-  grant to join. If the issuer goes out of business, stops cooperating or
-  loses its keys, no new site can ever be added to its cards. That is exactly
-  the kind of dependency OpenCylinder exists to avoid.
-- **Only the issuer can reset a DAM card.** With OpenCylinder the holder can,
-  with the PIN, at any manager.
-- **The issuer has keys to guard forever**, for every card it ever handed out.
-- **What DAM protects better is only the memory.** Without quotas, someone
-  holding the card to a reader could fill it with junk applications. That is
-  a nuisance, not a security problem: nobody can read, change or open a door
-  with someone else's application. The holder cleans up with the PIN (reset),
-  and each site writes its card again.
-- **Reading other organisations' data is impossible either way.** DAM adds no
-  protection there.
+| | With DAM | OpenCylinder |
+|---|---|---|
+| Who is in charge of the card? | the issuer — everyone else depends on it | **nobody but the holder** |
+| Adding a site | only with the issuer's grant | any organisation, by itself |
+| Issuer out of business or uncooperative | no new sites on its cards, ever | does not matter — there is none |
+| Resetting the card | only the issuer | the holder, with the PIN, anywhere |
+| Reading another organisation's data | impossible | impossible — the same |
+| Someone fills the card with junk | prevented (memory quotas) | possible — a nuisance, not a security risk; the holder resets with the PIN |
 
-The DAM protocol code stays in the repository for anyone who needs it
-([`protocol/dam.py`](manager/src/ocmanager/protocol/dam.py), the
-[hospital example scripts](examples/hospital/)). The manager doesn't use it,
-and the manager's *Shared cards* page explains the same decision.
+DAM's only real advantage is protection against junk filling the memory.
+Making every organisation depend on one issuer is a much higher price. The
+DAM code stays in the repository for anyone who needs it
+([`protocol/dam.py`](manager/src/ocmanager/protocol/dam.py),
+[example scripts](examples/hospital/)); the manager doesn't use it, and its
+*Shared cards* page explains this decision too.
 
-[More about shared cards](manager/README.md#shared-cards) ·
-[the card-format spec](spec/card-format.md#multiple-sites-on-one-card)
+---
 
-![Shared cards in the manager](manager/docs/screenshots/14-sharing.png)
+## 🔩 The lock
 
-## Try it — the manager GUI
+The lock is the part you touch every day: hold your card to the knob, the
+lock checks the card **by itself**, and the knob turns the bolt. No cable, no
+network, no server to ask.
+
+> [!NOTE]
+> **Today the lock is a bench lock:** an ESP32-C3 with an ST25R3916 NFC reader,
+> an RGB LED and a test output where the motor will go. It makes the **real
+> decisions** described here, on real cards. The battery-powered lock in the
+> knob (nRF54L15) is being designed — see [below](#the-hardware-everything-in-the-knob).
+
+### What the lock checks — in about 100 ms
+
+```mermaid
+flowchart LR
+    A([card held to the knob]) --> B{this site's<br>application?}
+    B -- no --> X([❌ stays locked])
+    B -- yes --> C{AES authentication<br>with the card's own key}
+    C -- fails / copy / forgery --> X
+    C -- ok --> D{valid until?<br>blacklisted?}
+    D -- expired / blacklisted --> X
+    D -- ok --> E{this door or zone,<br>at this time?}
+    E -- no --> X
+    E -- yes --> F([✅ clutch engages<br>knob turns the bolt])
+    classDef ok fill:#d3f9d8,stroke:#2b8a3e,color:#111
+    classDef no fill:#ffe3e3,stroke:#c92a2a,color:#111
+    class F ok
+    class X no
+```
+
+- **A copied card opens nothing.** Copying the serial number is useless: the
+  lock and the card prove to each other that they know the same secret key
+  (AES), and every card has its **own** key.
+- **The rights are on the card,** encrypted: doors and zones, time profiles
+  (e.g. "Mon–Fri 06–20"), an expiry date. The lock decides locally.
+- **When the clock is uncertain** (e.g. after a battery change), the lock
+  refuses cards that depend on time instead of guessing.
+
+What the bench lock reports for a card with **random UID** (2026-11-29) — a
+new random ID on every tap, and the lock still recognises it:
+
+```
+CARD  08B7584D  MIFARE DESFire 8K EV3
+      real UID via key 2 + GetCardUID: 042EAE32A02290  (random ID card)
+REC   credential 7002, format 1, 3 entries
+OPEN  via zone 4  (102 ms)
+      clutch engaged for 3000 ms
+```
+
+### Updates travel on cards
+
+An offline lock gets its news from **cards you tap on it**, signed by your
+site. A lock ignores anything not signed by the site it belongs to.
+
+| Card | What it does |
+|---|---|
+| 🧰 **Maintenance card** | Blacklist (lost cards), time profiles, time zone and the clock — for every lock of a site. Signed; an older card can never undo a newer one. |
+| 🔑 **Commissioning card** | Turns a **blank** lock into a lock of your site — encrypted to that one lock, useless for any other. |
+| 🔁 **Reassignment card** | Moves a lock to another door or zones, without new keys. |
+| ♻️ **Decommission card** | Makes the lock blank again (e.g. before handing it on). |
+| 🔎 **Identify card** | Tap it on any lock: the lock writes down who it is, the manager registers it. Never opens a door. |
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> FACTORY: new lock
+    FACTORY --> OWNED: commissioning card<br>(encrypted to this lock)
+    OWNED --> OWNED: maintenance card<br>reassignment card
+    OWNED --> FACTORY: decommission card<br>(signed by the site)
+    OWNED --> FACTORY: hard reset<br>(cylinder removed, wipes keys)
+    note right of FACTORY: blank — opens nothing,<br>belongs to nobody
+    note right of OWNED: belongs to one site,<br>opens that site's cards
+```
+
+> [!TIP]
+> **Nobody else can take over your lock.** A lock creates its own key pair at
+> first start. Commissioning data is encrypted to exactly that lock, and from
+> then on it only accepts cards signed by your site. There is no vendor master
+> key and no "service mode". The only way back to blank without a card is a
+> hard reset through internal contacts — with the cylinder taken out of the
+> door — and that wipes all site keys.
+
+### The hardware: everything in the knob
+
+<table>
+<tr>
+<td width="44%"><img src="hardware/mechanics/knob-mockup/knob-cutaway.png" alt="Cutaway of the knob mock-up"></td>
+<td>
+
+The plan: **all electronics in the outer knob** (Ø 38 × 42 mm) — so the
+cylinder body stays a normal, robust Euro-profile cylinder.
+
+- antenna board behind a plastic cap, NFC reader and microcontroller
+  (**nRF54L15**, very low power) on the main board;
+- one **CR2 battery** and a micro gear motor beside it;
+- the motor moves a **clutch**: only after a valid card does the outer knob
+  turn the bolt.
+
+*Cutaway of the [OpenSCAD mock-up](hardware/mechanics/knob-mockup/) — fit
+checked, not printed yet.*
+
+</td>
+</tr>
+</table>
+
+| | Today: bench lock | Planned: battery lock |
+|---|---|---|
+| Microcontroller | ESP32-C3 (Seeed XIAO) | **nRF54L15** — [`docs/production-path.md`](docs/production-path.md) |
+| NFC reader | ST25R3916 (M5Stack Unit NFC) | ST25R3916, antenna in the knob cap |
+| Keys | in flash (development only) | hardware key storage |
+| Power | USB | 1 × CR2, sleeps between cards |
+| Actuator | test output + LED | motor + clutch, emergency power contacts |
+| Radio | none | none (an optional online variant later) |
+
+> [!IMPORTANT]
+> **Safety comes first:** the **inside knob is always coupled**, so you can
+> always leave. The outside knob turns freely until a valid card couples it,
+> so forcing it does not move the bolt. Emergency power from outside is
+> mandatory; a mechanical override for a dead lock is still open.
+
+<details>
+<summary><b>Drawings: one motor, four positions · where the clutch sits</b></summary>
+
+One motor and a leadscrew do everything: couple the knob (valid card), release
+the battery cover (battery-change right), release the knob (disassembly right).
+
+![One motor, four positions](hardware/mechanics/knob-yoke-positions.svg)
+
+Still to decide on a test rig: clutch in the knob or in the cylinder body. In
+the body, a knob that is ripped off leaves nothing to turn the cam with:
+
+![Clutch in the cylinder body](hardware/mechanics/d1-clutch-in-body.svg)
+
+Details: [`hardware/design-plan.md`](hardware/design-plan.md),
+[`hardware/mechanics/clutch-design.md`](hardware/mechanics/clutch-design.md).
+
+</details>
+
+---
+
+## 🚀 Try it in 2 minutes
+
+You need **Python 3.11 or newer**. No hardware, no account, no internet.
 
 ```bash
-python3 manager/app.py        # then open http://127.0.0.1:8243
+git clone https://github.com/muellerjo/OpenCylinder.git
+cd OpenCylinder
+python3 manager/app.py          # then open http://127.0.0.1:8243
 ```
 
-That's the whole installation. On first start you choose a user and password
-and can load a complete fictional example hospital with doors, people and
-roles to play with. Everything runs on your own computer: **no cloud, no
-account, no internet**.
+1. The browser asks you to **create your user**.
+2. Keep **"load the example hospital"** ticked — a complete, fictional hospital
+   with doors, zones, time profiles and people to play with.
+3. Explore: the **start page** tells you what to do next.
 
-![OpenCylinder Manager: card station with a real card](manager/docs/screenshots/12-station.png)
+> [!TIP]
+> **Want to write real cards?** Add a [Proxmark3](https://github.com/RfidResearchGroup/proxmark3)
+> (Iceman client in `~/proxmark3`, found automatically) and any **DESFire EV1
+> or newer** card. Removing a single application from a shared card needs a
+> small client patch: [`tools/proxmark3/`](tools/proxmark3/README.md).
+> The bench lock is an ESP32-C3 with an ST25R3916 NFC reader: [`firmware/`](firmware/).
 
-**What you get:**
-
-- 🤝 **Shared cards, owned by their holder.**
-  - Several independent organisations on one card, each with its own keys and
-    its own installation (see above). Nobody to ask, nothing to exchange.
-  - Optional holder PIN: without it nobody can erase the card. Optional random
-    UID for privacy.
-- 🪪 **Card station.**
-  - **Reading:** put a card on the Proxmark3 and the manager detects it by
-    itself. It shows the chip, the free memory, the genuine-NXP check and
-    every application on the card. A user card shows its holder, rights,
-    expiry, whether it is up to date or blacklisted, and the doors it opens
-    *right now*.
-  - **Writing:** pick a person and click **Write**. The card is written, read
-    back and verified in about 4 seconds, without erasing other sites'
-    applications.
-- 🧭 **Start page that tells you what to do next.** People still without a
-  card, locks waiting for confirmation, and locks that don't know the latest
-  blacklist yet. Each comes with a button to fix it.
-- 🔐 **Locks commissioned by you, not a vendor.** One card per lock, encrypted
-  to that lock's own key; maintenance cards carry the blacklist, time profiles
-  and time, signed by your site.
-- ▦ **Access matrix.** Who opens which door at any time, computed with the
-  lock's own decision logic on the real card bytes, before a single card is
-  written.
-- 🏢 **Multi-tenant and auditable.** Several organisations in one
-  installation, strictly separated. Roles (owner, admin, operator, auditor),
-  an audit log, API tokens. Site keys are sealed and never shown.
-- 🖥️ **Local or on a server.** On a server, the **encoder agent** lends the
-  Proxmark3 on your desk to your card station (no open port on your PC).
-- 💾 **Backup and updates without fear.** Database backup and key file, kept
-  apart; restore checks both first. Schema migrations run by themselves on
-  start.
-- 🔎 **Identify card.** Tap it on any lock, read it in the station, and
-  register the lock with one click.
-
-| Start page | Access matrix |
+| First start | Start page: what needs doing |
 |---|---|
-| ![Start page](manager/docs/screenshots/00-start.png) | ![Access matrix](manager/docs/screenshots/03-access-matrix.png) |
+| ![First-start setup](manager/docs/screenshots/01-setup.png) | ![Start page](manager/docs/screenshots/00-start.png) |
 
-More in [`manager/`](manager/README.md). It was verified end to end on real
-hardware: every card from the manager, every answer from the lock.
+---
 
-## Why
+## 🧭 A tour of the manager
 
-Commercial electronic cylinders open (at best) the *read* side — how a lock
-reads a card — but never the *provisioning* side: injecting keys into the
-lock's secure storage. That step stays locked to the vendor's tool, cards and
-credentials. OpenCylinder owns that step: your own admin card, your own
-management/encoder tool, your own site key
-([`docs/commissioning.md`](docs/commissioning.md)).
+| | |
+|---|---|
+| 🪪 **Card station** — put a card on the reader: it is detected, explained line by line (holder, rights, doors it opens *now*, up to date?), and written and verified in about 4 seconds without erasing other organisations' data. | 🗺️ **Access matrix** — who opens which door at any time, computed with the lock's own decision logic *before* a card is written. |
+| ![Card station](manager/docs/screenshots/12-station.png) | ![Access matrix](manager/docs/screenshots/03-access-matrix.png) |
+| 👤 **People and roles** — role templates ("Nurse, ward 1") plus individual extras; lost cards go on the blacklist. | 🔐 **Locks** — commissioned by you with a card encrypted to that one lock; an **identify card** tells you which lock is which. |
+| ![Person page](manager/docs/screenshots/05-person.png) | ![Lock page](manager/docs/screenshots/07-lock.png) |
+| 💾 **Backup** — database and key file, kept apart; restore checks both first. | 🌙 **Dark mode**, multi-tenant, roles, audit log, API. |
+| ![Backup page](manager/docs/screenshots/16-backup.png) | ![Dark mode](manager/docs/screenshots/10-dark.png) |
 
-## OpenCylinder vs. OSS Standard Offline
+**More in the [manager documentation](manager/README.md)**, including:
+- running it on a **server**, with the **encoder agent** that lends the
+  Proxmark3 on your desk to the server;
+- the `ocm` command line;
+- security, updates and migrations.
 
-[OSS Standard Offline (OSS-SO)](https://www.oss-association.com/oss-standards/standard-offline-by-oss/)
-is the established industry standard for offline, data-on-card access
-control: it defines the card data layout so that locks of different brands
-read and interpret the same card. It solves a different problem than
-OpenCylinder — **interoperability between vendors** rather than **owning
-the whole system** — so neither is better across the board.
+---
 
-| | OSS-SO | OpenCylinder |
+## 📋 Honestly: what works today
+
+| Part | Status | Details |
 |---|---|---|
-| Specification | members-only (membership 650–5,000 €/year) or on request | public, MIT, in this repo ([`spec/`](spec/card-format.md)) |
-| Key management | separate OSS key-management standard: operator-generated keys (per BSI-TL 03424), loaded via a key transport card; spec members-only | public; every step — key generation, card personalisation, lock commissioning — runs with open tools ([`docs/commissioning.md`](docs/commissioning.md)) |
-| Lock commissioning / card tooling | vendor software | open tools in this repo; no membership, licence or vendor software |
-| Multiple independent sites on one card | card data can be split into "sites" (details not public) | one DESFire application **per site** with its **own keys** — home, hospital, EMS station, workshop on one card, cryptographically separated; any admin can set up a site ([`spec/card-format.md`](spec/card-format.md#multiple-sites-on-one-card)) |
-| Firmware | closed, vendor-specific | open source, auditable, reproducible builds |
-| Recovery if the vendor disappears | depends on the vendor | nothing to depend on — escrowed keys + open tools |
-| Multi-vendor interoperability | **yes — the main purpose** | no — OpenCylinder cards work with OpenCylinder locks only |
-| Certified products | **yes** — certification programme (2026), commercial cylinders with EN-rated mechanics | no — DIY, uncertified |
-| Maturity | deployed industry standard | early development |
+| Card format, per-card keys, time profiles | ✅ works | [`spec/card-format.md`](spec/card-format.md) |
+| Several organisations on one card, holder PIN, backup code | ✅ works, verified on a real DESFire EV3 | [above](#-one-card-many-organisations) |
+| Random UID | ✅ verified on a real card — manager and lock | [log above](#what-the-lock-checks--in-about-100-ms) |
+| Manager: people, doors, cards, locks, access matrix, backup, server mode | ✅ works, 90 automated tests | [`manager/`](manager/README.md) |
+| Signed maintenance cards, blacklist, lock commissioning | ✅ works on the bench lock | [`spec/admin-card.md`](spec/admin-card.md) (draft) |
+| Bench lock (ESP32-C3 + ST25R3916, LED + test output) | ✅ makes real decisions | [The lock](#-the-lock), [`firmware/`](firmware/) |
+| Production electronics (nRF54L15, low power, key storage) | 🚧 started — boards ordered, skeleton written | [`docs/production-path.md`](docs/production-path.md) |
+| Motor, clutch, knob antenna, housing | 🚧 design phase | [`hardware/design-plan.md`](hardware/design-plan.md) |
+| Mechanical emergency override, attack resistance | ❌ not yet | [Security status](#security-status) |
+| Certification (EN 1303 / EN 15684) | ❌ not yet — a certified mechanical body is the realistic path | [`docs/lifecycle-and-security.md`](docs/lifecycle-and-security.md) |
 
-**Where OpenCylinder is the better choice:** you want to own every layer —
-read *and* provisioning side — audit the code, and never depend on a vendor
-tool, licence or NDA. OSS-SO opens how a lock *reads* a card and is working
-towards operator-held keys, but its specifications and tooling stay with
-members and vendors. With OpenCylinder, every operator — a household, a
-hospital, a volunteer EMS station — can run their **own** site with their
-**own** keys, side by side on the same card, without asking anyone.
+<details>
+<summary><b>The full progress checklist</b> (every item, with dates)</summary>
 
-**Where OSS-SO is the better choice:** you need certified hardware, mixed
-brands on one site, or a system an installer can support today.
+Status as of 2026-11-29. Ticked items are committed and, where hardware is
+involved, verified on the bench.
 
-*OSS-SO facts as published by the OSS Association on its
-[OSS-SO](https://www.oss-association.com/oss-standards/standard-offline-by-oss/) and
-[key management](https://www.oss-association.com/oss-standards/standard-key-management-by-oss/)
-pages (checked 2026-11); the specifications themselves are not public, so
-details beyond the public pages are not compared here.*
-
-## How it works
-
-```
- DESFire card ──► ST25R3916 NFC frontend ──► MCU
-                                             │ desfire_auth: AES mutual auth
-                                             │   (a cloned UID opens nothing)
-                                             │ read access record (data-on-card)
-                                             │ valid? this door? not blacklisted?
-                                             ▼
-                                   motor + worm → dog clutch → outer knob drives cam
-```
-
-- **Cards:** MIFARE DESFire with an OpenCylinder application and AES key
-  ([`spec/card-format.md`](spec/card-format.md)).
-- **Offline by design:** blacklist updates, time sync and commissioning travel
-  on the admin card — no radio means no remote attack surface
-  ([`docs/lifecycle-and-security.md`](docs/lifecycle-and-security.md)).
-- **Online optional:** all management data is a *signed bundle*, so the same
-  data can later also arrive via online update points, online doors or radio
-  — the lock verifies the signature, never the carrier. Firmware is built per
-  **board × variant** (`xiao-c3-offline`, …); offline builds contain no radio
-  code.
-- **Mechanics:** outer knob freewheels by default; the clutch couples it to the
-  cam only after a valid card. Inner knob is always coupled (free egress)
-  ([`hardware/mechanics/clutch-design.md`](hardware/mechanics/clutch-design.md)).
-
-## Repository layout
-
-| Path        | Content | Version |
-|-------------|---------|---------|
-| `firmware/` | lock firmware (PlatformIO; ESP32-C3 for development) | [`firmware/VERSION`](firmware/VERSION) |
-| `manager/`  | **web GUI**: sites, doors, people, cards, locks, signed admin cards — offline, multi-tenant ([start](manager/README.md)) | [`manager/VERSION`](manager/VERSION) |
-| `firmware-zephyr/` | production firmware for the nRF54L15 (Zephyr; skeleton, milestone M1) | [`firmware-zephyr/VERSION`](firmware-zephyr/VERSION) |
-| `tools/`    | desktop encoder / management tools (Python, Elatec TWN4) | [`tools/VERSION`](tools/VERSION) |
-| `hardware/` | electronics and mechanics (licence: CERN-OHL-P-2.0) | [`hardware/VERSION`](hardware/VERSION) |
-| `spec/`     | card format — the contract between firmware and tools | `format_version` in the spec |
-| `docs/`     | commissioning, lifecycle & security, versioning | — |
-| `examples/` | worked examples, e.g. a [fictional hospital](examples/hospital/) to play with the card format | — |
-
-Components are versioned independently — see
-[`docs/versioning.md`](docs/versioning.md) and [`CHANGELOG.md`](CHANGELOG.md).
-
-## Hardware path
-
-| Stage | MCU | NFC |
-|-------|-----|-----|
-| Development | ESP32-C3 (SuperMini / Seeed XIAO) | ST25R3916 (M5Stack Unit NFC) |
-| Battery device | **nRF54L15** (decided 2026-11-27; offline variant without radio code, optional online variant) — [`docs/production-path.md`](docs/production-path.md) | ST25R3916 |
-
-Firmware is layered (e.g. `IDesfireTransport`, portable mbedTLS) so the port
-swaps transport and crypto backends, not the logic.
-
-## Roadmap
-
-- **Phase 1 — bring-up: ✅ done.** Card detection, native DESFire over ISO-DEP,
-  AES authentication against a real DESFire EV1 — all cross-checked with a
-  Proxmark3.
-- **Phase 2 — decision logic: ✅ bench done.** Encrypted read, door/zone
-  access list, expiry, time profiles, blacklist, time-unknown rule — the XIAO
-  plays a door of the [example hospital](examples/hospital/). Still open: a real
-  actuator with fail-safe.
-- **Phase 3 — tools: 🚧 in progress.** Admin cards, commissioning and card
-  personalisation work as scripts and in the [manager GUI](manager/README.md).
-- **Phase 4 — production hardware: 🚧 planning.** nRF54L15, hardware key
-  storage, low power, knob antenna, clutch, housing
-  ([`hardware/design-plan.md`](hardware/design-plan.md)).
-- **Later — online (optional):** update points (online readers writing bundles
-  onto user cards) → online doors → radio variants, if ever.
-
-## Progress — done and open
-
-Status as of 2026-11-28. Ticked items are committed and, where hardware is
-involved, verified on the bench. Details live in the linked documents.
-
-### Card format and protocol ([`spec/`](spec/))
+**Card format and protocol** ([`spec/`](spec/))
 
 - [x] Card format v1: header + door/zone access list, one application per site, 3 AES keys per site (issuer, read, UID) — [`card-format.md`](spec/card-format.md)
 - [x] Per-card keys: NXP AN10922 diversification (M = UID ‖ AID)
 - [x] Time profiles (2 intervals, night shifts) and a POSIX time-zone rule on the lock — [`time-profiles.md`](spec/time-profiles.md)
 - [x] **Several independent organisations on one card**, no grants and no issuer: free create, each organisation removes only its own application (verified on a real EV3)
 - [x] **The card belongs to its holder**: optional holder PIN (card master key = Argon2id(PIN, salt), salt in the info application 4F434F); erase, reset and PIN changes only with the PIN, at any manager — verified on a real EV3 (2026-11-28)
-- [x] DAM (Delegated Application Management) built and verified on a real EV3, then **deliberately not used** by the manager — see [Why OpenCylinder does not use DAM](#why-opencylinder-does-not-use-dam)
+- [x] DAM built and verified on a real EV3, then **deliberately not used** by the manager — see [Why OpenCylinder does not use DAM](#why-opencylinder-does-not-use-dam)
 - [x] Optional random UID per card (holder's PIN, irreversible); managers find the real UID via key 2 + GetCardUID — verified on a real EV3 (2026-11-29)
 - [x] Optional printed backup code (100 bits) that works instead of the PIN; the card key is stored wrapped with it, the PIN never
-- [ ] Lock opens a random-UID user card (firmware path exists; bench tap pending)
+- [x] The lock opens a random-UID user card: real UID via key 2 + GetCardUID, OPEN in ≈ 100 ms (bench, 2026-11-29)
 - [x] Admin cards (draft spec): signed maintenance bundles (ECDSA P-256, monotonic sequence), blacklist add/remove/replace, time sync with rollback rule — [`admin-card.md`](spec/admin-card.md)
 - [x] Commissioning encrypted to one lock (ECIES to the lock's own device key), identify card, reassignment (0x31), decommission (0x40)
 - [ ] Event-log read-out via admin card (privacy rules first)
@@ -300,7 +366,7 @@ involved, verified on the bench. Details live in the linked documents.
 - [ ] Revocation and updates carried by user cards (update points)
 - [ ] Freeze the admin-card spec (today: draft)
 
-### Firmware — ESP32-C3 bench lock ([`firmware/`](firmware/))
+**Firmware — ESP32-C3 bench lock** ([`firmware/`](firmware/))
 
 - [x] Phase 1: card detection, ISO-DEP, DESFire AES authentication (cross-checked with a Proxmark3)
 - [x] Phase 2: encrypted read, access decision, expiry, blacklist, time-unknown rule (door 4 of the example hospital)
@@ -312,7 +378,7 @@ involved, verified on the bench. Details live in the linked documents.
 - [ ] Real actuator (motor + clutch) with fail-safe behaviour
 - [ ] Keys in hardware key storage (moves to the nRF54L15, M3)
 
-### Firmware — nRF54L15 production path ([`docs/production-path.md`](docs/production-path.md))
+**Firmware — nRF54L15 production path** ([`docs/production-path.md`](docs/production-path.md))
 
 - [x] Decision: nRF54L15, Zephyr; offline variant without radio code
 - [x] Zephyr M1 skeleton for the Seeed XIAO nRF54L15 (written, not yet run — boards ordered)
@@ -324,33 +390,25 @@ involved, verified on the bench. Details live in the linked documents.
 - [ ] M6: knob antenna + clutch prototype
 - [ ] M7 (optional): online variant over Thread
 
-### Tools and the manager GUI ([`examples/`](examples/hospital/), [`manager/`](manager/README.md))
+**Tools and the manager** ([`examples/`](examples/hospital/), [`manager/`](manager/README.md))
 
 - [x] Fictional example sites (hospital, EMS station) with an access-matrix script
 - [x] Proxmark3 scripts: user cards, maintenance cards, commissioning, identify, reassign/decommission, DAM grants (example only)
 - [x] Manager web GUI: sites, zones, doors, profiles, roles, people and cards, blacklist, lock registry, all card types, access matrix, audit log
 - [x] Multi-tenant with roles (owner, admin, operator, auditor), API tokens, sealed site keys, one-command start with first-run setup
 - [x] One implementation of the wire formats for scripts and GUI, pinned by known-answer tests
-- [x] Card writing from the GUI verified on the bench (2026-11-28). The manager wrote every card onto a DESFire EV3, and the lock answered each one:
-  1. decommission → FACTORY;
-  2. commissioning → OWNED, door 4;
-  3. user card → OPEN;
-  4. maintenance card → blacklist applied;
-  5. the same user card → DENY blacklisted.
-- [x] Start page: quick actions, "needs attention" (missing cards, unconfirmed locks, locks behind on blacklist/profiles), site overview, latest activity
-- [x] Card station: one page to read and write the card on the reader.
-  - Detects cards by itself and explains every card: out of date, blacklisted, stale or wrongly signed.
-  - Writes person, maintenance and lock cards in one reader session, without erasing other applications.
-  - Handles a reused card, a replaced lost card and a wrong card on the reader as explicit choices.
-- [x] Encoder agent for server installations: `python3 manager/agent.py --server … --token …` lends the desk's Proxmark3 to the server's card station (outbound long poll, reader commands only) — verified with the real card (2026-11-29)
-- [x] Shared cards in the GUI: holder PIN (protect, change, remove, reset), random UID, own-application removal
+- [x] Card writing from the GUI verified on the bench (2026-11-28): decommission → FACTORY; commissioning → OWNED, door 4; user card → OPEN; maintenance card → blacklist applied; the same user card → DENY blacklisted
+- [x] Start page: quick actions, "needs attention", site overview, latest activity
+- [x] Card station: detects and explains every card; writes person, maintenance and lock cards in one reader session without erasing other applications; reused, lost and wrong cards are explicit choices
+- [x] Shared cards in the GUI: holder PIN (protect, change, remove, reset), backup code, random UID, own-application removal
 - [x] Identify card in the GUI: prepare it, tap it on a lock, read it, "Register this lock" with one click
-- [x] Database migrations (Alembic): automatic on start, `ocm db status|upgrade|revision`; changed requirements install themselves
-- [x] Backup/restore: database (.zip) and key file, kept separately; restore checks that the key opens the site keys and moves old data aside
+- [x] Encoder agent for server installations — verified with the real card (2026-11-29)
+- [x] Database migrations (Alembic), automatic on start; changed requirements install themselves
+- [x] Backup/restore: database and key file kept separately; restore checks that the key opens the site keys and moves old data aside
 - [ ] OIDC login, scheduled backups
 - [ ] Elatec TWN4 as encoder (today: card reading only, [`tools/encoder/`](tools/encoder/))
 
-### Hardware ([`hardware/`](hardware/))
+**Hardware** ([`hardware/`](hardware/))
 
 - [x] Architecture: everything in the outer knob (antenna, reader, MCU, battery, motor) — [`knob-electronics.md`](hardware/knob-electronics.md)
 - [x] Decided: knob Ø 38 × 42 mm, 1 × CR2; snap-in knob released by the motor only with a disassembly right; battery cover released with a battery-change right; emergency power mandatory — [`design-plan.md`](hardware/design-plan.md) §1
@@ -366,7 +424,7 @@ involved, verified on the bench. Details live in the linked documents.
 - [ ] H7–H8: metal prototype, attack tests, encapsulated actuator
 - [ ] Mechanical override for a dead battery or hung MCU
 
-### Repository and process
+**Repository and process**
 
 - [x] One repository, independently versioned components; first tags `fw-v0.1.0`, `tools-v0.1.0`, `hw-v0.1.0`, `manager-v0.1.0` — [`docs/versioning.md`](docs/versioning.md)
 - [x] CI per component, triggered only by its own paths (firmware, manager, examples, hardware)
@@ -374,27 +432,100 @@ involved, verified on the bench. Details live in the linked documents.
 - [ ] `firmware-zephyr` in CI (needs the nRF Connect SDK)
 - [ ] Release artifacts (firmware binaries per board × variant) built by CI
 
+</details>
+
+---
+
+<details>
+<summary><b>🆚 OpenCylinder compared with OSS Standard Offline</b></summary>
+
+| | OSS-SO | OpenCylinder |
+|---|---|---|
+| Specification | sent on request (form); updated documents in the members' area; cost, NDA and licence terms not public · membership 650–5,000 €/year | public, MIT, in this repo ([`spec/`](spec/card-format.md)) |
+| Key management | separate OSS standard: operator-generated keys (referring to BSI TL-03424), loaded with a Key Transport Card; technical details not public | public; key generation, card personalisation and lock commissioning run with open tools ([`docs/commissioning.md`](docs/commissioning.md)) |
+| Lock commissioning / card tooling | vendor software | open tools in this repo; no membership, licence or vendor software |
+| Several independent sites on one card | one application per site (details not public) | one DESFire application **per site** with its **own keys**; any organisation adds its site by itself ([above](#-one-card-many-organisations)) |
+| Firmware | closed, vendor-specific | open source, auditable |
+| If the vendor disappears | depends on the vendor | nothing to depend on — your keys + open tools |
+| Locks of different brands | **yes — the main purpose** | no — OpenCylinder cards work with OpenCylinder locks only |
+| Certified products | **yes** — certification programme since 2026, commercial cylinders with EN-rated mechanics | no — DIY, uncertified |
+| Maturity | deployed industry standard, version 4.0 (2025-12) | early development |
+
+**Choose OpenCylinder** if you want to own every layer, audit the code and
+never depend on a vendor tool, licence or NDA. **Choose OSS-SO** if you need
+certified hardware, mixed brands on one site, or an installer who supports it
+today.
+
+*OSS-SO facts as published by the OSS Association (checked 2026-11-29); the
+specification itself is not public and was not read.*
+
+</details>
+
+<details>
+<summary><b>🗂️ Repository layout</b></summary>
+
+| Path | Content | Version |
+|---|---|---|
+| [`manager/`](manager/README.md) | **web application**: sites, doors, people, cards, locks — offline, multi-tenant | [`manager/VERSION`](manager/VERSION) |
+| [`firmware/`](firmware/) | bench lock firmware (PlatformIO, ESP32-C3) | [`firmware/VERSION`](firmware/VERSION) |
+| [`firmware-zephyr/`](firmware-zephyr/) | production firmware for the nRF54L15 (Zephyr; skeleton) | [`firmware-zephyr/VERSION`](firmware-zephyr/VERSION) |
+| [`spec/`](spec/) | card format — the contract between lock and tools | `format_version` in the spec |
+| [`examples/`](examples/hospital/) | a fictional hospital and EMS station, plus Proxmark3 scripts | — |
+| [`tools/`](tools/) | encoder tools, Proxmark3 client patches | [`tools/VERSION`](tools/VERSION) |
+| [`hardware/`](hardware/) | electronics and mechanics (CERN-OHL-P-2.0) | [`hardware/VERSION`](hardware/VERSION) |
+| [`docs/`](docs/) | commissioning, lifecycle and security, versioning, production path | — |
+
+Components are versioned independently — [`docs/versioning.md`](docs/versioning.md),
+[`CHANGELOG.md`](CHANGELOG.md).
+
+</details>
+
+<details>
+<summary><b>🛣️ Roadmap</b></summary>
+
+- **Phase 1 — bring-up: ✅ done.** Card detection, DESFire over ISO-DEP, AES
+  authentication against a real DESFire EV1, cross-checked with a Proxmark3.
+- **Phase 2 — decision logic: ✅ bench done.** Encrypted read, access list,
+  expiry, time profiles, blacklist — the bench lock plays door 4 of the
+  [example hospital](examples/hospital/). Still open: a real actuator with
+  fail-safe.
+- **Phase 3 — tools: ✅ mostly done.** Admin cards, commissioning, card
+  personalisation, shared cards, backup, server mode — in the
+  [manager](manager/README.md).
+- **Phase 4 — production hardware: 🚧 planning.** nRF54L15, hardware key
+  storage, low power, knob antenna, clutch, housing
+  ([`hardware/design-plan.md`](hardware/design-plan.md)).
+- **Later — online (optional):** update points → online doors → radio
+  variants, if ever.
+
+</details>
+
+---
+
 ## Security status
 
-Not production-secure until at least:
+> [!CAUTION]
+> **Do not protect anything real with OpenCylinder yet.** It is not
+> production-secure until at least:
+>
+> 1. **Keys are not in plain flash** — hardware key storage on the production
+>    microcontroller (or ESP32 flash encryption + secure boot during
+>    development).
+> 2. **A mechanical override exists** — a dead battery or a hung
+>    microcontroller must never lock anyone out.
+> 3. **The mechanics resist force** — the electronics are only as strong as the
+>    cylinder body and clutch they sit in.
+>
+> Already done: the AES authentication was validated against a reference (a
+> real DESFire EV1 and the Proxmark3), including the rejection of a wrong key.
 
-1. **Keys are not in plain flash** — hardware key storage on the production MCU
-   (or ESP32 flash encryption + secure boot during development).
-2. ~~**The AES auth is validated against a reference**~~ — ✅ done: verified on
-   a real DESFire EV1 against Proxmark3 `hf mfdes auth`, including rejection of
-   a wrong key.
-3. **A mechanical override exists** — a dead battery or hung MCU must never
-   lock anyone out.
-4. **The mechanics resist force** — the electronics are only as strong as the
-   cylinder body and clutch they sit in.
+Found a problem or have a question? Please open an issue.
 
 ## License
 
 - **Software** (firmware, manager, tools, examples, scripts anywhere in the
-  repo): [MIT](LICENSE).
-- **Hardware** (everything in [`hardware/`](hardware/) except scripts:
-  PCB, antenna, mechanics, OpenSCAD models, drawings):
-  [CERN-OHL-P-2.0](hardware/LICENSE), the permissive CERN Open Hardware
-  Licence. Like MIT, it lets anyone build, change and sell the design. Unlike
-  MIT, it is written for physical products.
-- **Documentation and specs**: MIT, like the software.
+  repo) and **documentation**: [MIT](LICENSE).
+- **Hardware** (everything in [`hardware/`](hardware/) except scripts: PCB,
+  antenna, mechanics, models, drawings): [CERN-OHL-P-2.0](hardware/LICENSE),
+  the permissive CERN Open Hardware Licence. Like MIT it lets anyone build,
+  change and sell the design; unlike MIT it is written for physical products.

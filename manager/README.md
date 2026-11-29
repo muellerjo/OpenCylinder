@@ -161,7 +161,8 @@ site. Admin and lock cards need a card with a fixed UID. Why only with a PIN:
 on an open card anyone could still read the real UID with the public factory
 key, so random UID would hide nothing. **Verified on the real EV3 (2026-11-29):**
 the card answers with `08 …` random IDs, and the manager finds the real UID
-through key 2 of the hospital application and decodes the card completely.
+through key 2 of the hospital application and decodes the card completely. The bench lock opened for it too
+(real UID via key 2 + `GetCardUID`, OPEN in about 100 ms).
 
 **Why not DAM?** DESFire's *Delegated Application Management* would make one
 organisation the card issuer that grants everybody else a slot. That issuer

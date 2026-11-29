@@ -8,6 +8,18 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
 ## [Unreleased]
 
 ### Added
+- README rewritten for newcomers.
+  - Status up front.
+  - "What is OpenCylinder?" in plain words.
+  - Shared cards with screenshots and coloured notes.
+  - A new **lock section**: what the lock checks (diagram), cards that carry
+    updates, lock states, the hardware in the knob (OpenSCAD cutaway and
+    drawings), safety.
+  - "Try it in 2 minutes", a screenshot tour, an honest status table; the full
+    checklist is folded away.
+- fw/manager: **the lock opens a random-UID card** (bench, 2026-11-29).
+  - New random ID on every tap; real UID via key 2 + GetCardUID.
+  - OPEN in about 100 ms.
 - manager: **backup code** for PIN cards (optional, ticked by default). It is a
   random 20-character code (100 bits, `XXXXX-XXXXX-XXXXX-XXXXX`), shown once
   with a print button.
@@ -51,6 +63,10 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
   - Tap it on any lock, read it, and click "Register this lock" (site and
     name).
   - A user card that also carries 4F4349 is flagged as "opens NO door".
+- manager: Shared cards page.
+  - It now mentions the backup code (a forgotten PIN is no longer final).
+  - The card requirement is stated precisely: DESFire EV1 or newer, tested on
+    EV3.
 - manager: the startup message shows the real data directory (it always
   printed the default, also with `OCM_DATA_DIR`).
 - manager: **shared cards, owned by their holder** — several independent

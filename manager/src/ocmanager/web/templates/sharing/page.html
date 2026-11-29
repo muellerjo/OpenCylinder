@@ -27,8 +27,9 @@
       <ul class="small pros-cons">
         <li class="pro">nobody can erase the card, change its key or switch on random UID without the holder's PIN</li>
         <li class="pro">with the PIN the card can be reset at any OpenCylinder manager — no organisation keeps a master key</li>
-        <li class="con">a forgotten PIN means the card can never be reset (it keeps working for everyone)</li>
-        <li class="con">needs DESFire EV2/EV3 for the best protection</li>
+        <li class="pro">a printed <b>backup code</b> works instead of the PIN — a forgotten PIN is not the end</li>
+        <li class="con">PIN and backup code both lost: the card can never be erased (it keeps working for everyone)</li>
+        <li class="con">needs DESFire EV1 or newer (AES card key) — tested on EV3</li>
       </ul></label>
     <label class="opt card-choice {{ '' if suggest_pin else 'on' }}"><input type="radio" name="pin" value="0" {% if not suggest_pin %}checked{% endif %} {% if not ctx.can("members.manage") %}disabled{% endif %}>
       <b>Suggest leaving cards open</b>
@@ -49,7 +50,7 @@
     <li><b>Reading</b> — each lock reads only its own site's application. Nobody can read another organisation's data, PIN or not.</li>
     <li><b>Removing a site</b> — only the organisation that wrote an application can remove it (it needs that application's key).</li>
     <li><b>Erasing the whole card</b> — an <b>open</b> card can be erased by anyone with a reader. A <b>PIN</b> card only with the holder's PIN — at any OpenCylinder manager, since the PIN's salt is on the card.</li>
-    <li><b>A forgotten PIN</b> — the card keeps working for every site; it just can never be erased. Each organisation can still remove its own application.</li>
+    <li><b>A forgotten PIN</b> — the printed backup code works instead. Both lost: the card keeps working for every site; it just can never be erased. Each organisation can still remove its own application.</li>
   </ol>
 </div>
 

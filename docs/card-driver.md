@@ -1,8 +1,8 @@
 # Card drivers — connect your encoder to the OpenCylinder manager
 
 The manager writes and reads cards through a **card driver**. The Proxmark3 is
-the reference driver; a manufacturer's programming device, desktop encoder or
-production line can be a driver too. A driver implements **one method** and
+the reference driver; any other desktop encoder or programming device can be a
+driver too. A driver implements **one method** and
 the operations its hardware supports — no Proxmark dialect, no text parsing.
 
 *Status: 0.1 — the interface can still change before the manager's 1.0;
@@ -13,8 +13,8 @@ changes are announced in the CHANGELOG.*
 ```python
 from ocmanager.modules.reader.driver import Op, OpResult
 
-class AcmeEncoder:
-    name = "acme-encoder"                    # shown in the card station
+class MyEncoder:
+    name = "my-encoder"                    # shown in the card station
 
     def run(self, ops: list[Op]) -> list[OpResult]:
         """All ops in ONE card session, in order, one result each.

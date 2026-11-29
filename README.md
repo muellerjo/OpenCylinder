@@ -15,7 +15,7 @@
   <a href="#-the-lock">The lock</a> ·
   <a href="#-a-tour-of-the-manager">Tour</a> ·
   <a href="#-honestly-what-works-today">What works today</a> ·
-  <a href="#-for-lock-manufacturers">For manufacturers</a> ·
+  <a href="#-build-your-own">Build your own</a> ·
   <a href="manager/README.md">Manager docs</a> ·
   <a href="spec/card-format.md">Card spec</a>
 </p>
@@ -270,7 +270,8 @@ the battery cover (battery-change right), release the knob (disassembly right).
 ![One motor, four positions](hardware/mechanics/knob-yoke-positions.svg)
 
 Still to decide on a test rig: clutch in the knob or in the cylinder body. In
-the body, a knob that is ripped off leaves nothing to turn the cam with:
+the body, a knob that is ripped off leaves nothing to turn the cam with. The
+[test rig](hardware/mechanics/clutch-rig/) (2× scale, 3D-printable) is designed:
 
 ![Clutch in the cylinder body](hardware/mechanics/d1-clutch-in-body.svg)
 
@@ -328,26 +329,24 @@ python3 manager/app.py          # then open http://127.0.0.1:8243
 
 ---
 
-## 🏭 For lock manufacturers
+## 🔧 Build your own
 
-Build your products on OpenCylinder — your mechanics and electronics, an open
-card format and open software. **MIT licence: commercial use, closed or open,
-without asking and without fees.**
+Everything you need to build, port or extend an OpenCylinder lock is in this
+repository — **MIT licence, no membership, no NDA, no fees**.
 
 | Building block | What it is | Status |
 |---|---|---|
-| [`libopencylinder`](libopencylinder/README.md) | the lock's card decision as a plain **C99 library** — no heap, no OS, no dependencies; compiles as C and C++ | ✅ 0.1: decision, time zones, profiles · ⏳ bundles, commissioning, DESFire session |
-| [Conformance vectors](conformance/README.md) | 43 language-neutral test cases every implementation must pass — yours too | ✅ the C library and the bench firmware pass all of them |
-| [Card drivers](docs/card-driver.md) | connect **your encoder or programming device** to the manager: one method, 13 typed operations, no Proxmark dialect | ✅ 0.1, the whole test suite runs through it |
-| [Manager API](manager/README.md) | REST API (OpenAPI) for people, cards, locks and card jobs | ✅ |
-| [Card format](spec/card-format.md) and [admin cards](spec/admin-card.md) | the contract between card, lock and software | ⚠️ **draft — not frozen yet**; every change of meaning bumps the card's `format_version` |
-| [Security policy](SECURITY.md) · [threat model](docs/threat-model.md) | private vulnerability reporting, coordinated disclosure, known open risks | ✅ |
-| [SBOM](docs/sbom.md) | CycloneDX per component and release — a starting point for the EU Cyber Resilience Act | ✅ third-party licences of library and manager: permissive only |
+| [`libopencylinder`](libopencylinder/README.md) | the lock's card decision as a plain **C99 library** — no heap, no OS, no dependencies; the base for porting the lock to any microcontroller (next: our nRF54L15) | ✅ 0.1: decision, time zones, profiles · ⏳ maintenance cards, commissioning, DESFire session |
+| [Conformance vectors](conformance/README.md) | 43 language-neutral test cases — every port of the lock must pass them | ✅ the C library and the bench firmware pass all of them |
+| [Card drivers](docs/card-driver.md) | connect any card encoder to the manager: one method, 13 typed operations | ✅ the Proxmark3 is the reference driver |
+| [Manager API](manager/README.md) | REST API (OpenAPI) for scripts and your own tools | ✅ |
+| [Card format](spec/card-format.md) and [admin cards](spec/admin-card.md) | the contract between card, lock and software | ⚠️ draft — not frozen yet; every change of meaning bumps the card's `format_version` |
+| [Hardware](hardware/) | knob mock-up, drawings, antenna generator — CERN-OHL-P-2.0 | 🚧 design phase |
+| [Security policy](SECURITY.md) · [threat model](docs/threat-model.md) · [SBOM](docs/sbom.md) | private vulnerability reporting, known open risks, every third-party component | ✅ |
 
-> [!NOTE]
-> **Honest status:** the formats are not frozen and there are no certified
-> products yet. This is the right time to influence the format — open an issue
-> on GitHub.
+> [!TIP]
+> Found a mistake, have an idea, built something? Open an issue — and for
+> security problems use **Security → Report a vulnerability** on GitHub.
 
 ---
 
@@ -359,7 +358,7 @@ without asking and without fees.**
 | Several organisations on one card, holder PIN, backup code | ✅ works, verified on a real DESFire EV3 | [above](#-one-card-many-organisations) |
 | Random UID | ✅ verified on a real card — manager and lock | [log above](#what-the-lock-checks--in-about-100-ms) |
 | Manager: people, doors, cards, locks, access matrix, backup, server mode | ✅ works, 94 automated tests | [`manager/`](manager/README.md) |
-| Lock decision as a C library for manufacturers | ✅ 0.1, conformance-tested | [`libopencylinder/`](libopencylinder/README.md) |
+| Lock decision as a portable C library | ✅ 0.1, conformance-tested | [`libopencylinder/`](libopencylinder/README.md) |
 | Signed maintenance cards, blacklist, lock commissioning | ✅ works on the bench lock | [`spec/admin-card.md`](spec/admin-card.md) (draft) |
 | Bench lock (ESP32-C3 + ST25R3916, LED + test output) | ✅ makes real decisions | [The lock](#-the-lock), [`firmware/`](firmware/) |
 | Production electronics (nRF54L15, low power, key storage) | 🚧 started — boards ordered, skeleton written | [`docs/production-path.md`](docs/production-path.md) |
@@ -434,7 +433,7 @@ involved, verified on the bench.
 - [ ] OIDC login, scheduled backups
 - [ ] Elatec TWN4 as encoder (today: card reading only, [`tools/encoder/`](tools/encoder/))
 
-**For manufacturers**
+**Building blocks**
 
 - [x] `libopencylinder` 0.1: the card decision in C99 (no heap, no OS), strict warnings, sanitizers, compiles as C++
 - [x] Conformance vectors `decisions-v1` (43 cases); reference, C library and bench firmware agree on all of them
@@ -454,7 +453,8 @@ involved, verified on the bench.
 - [ ] D3: encapsulated, authenticated actuator for production
 - [ ] D6/D7/D8: bare nRF54L15 chip, flat rev A bench board, Euro profile 30/30 — recommended, not yet confirmed
 - [ ] H2: antenna test boards, tuning with a VNA, read range through the cap
-- [ ] H3: clutch test rig (2× scale) with the four motor positions
+- [x] H3 designed: clutch test rig (2× scale, OpenSCAD, printable without supports) with the four motor positions, parametric teeth and a spring force check — [`mechanics/clutch-rig/`](hardware/mechanics/clutch-rig/)
+- [ ] H3 printed and measured (engage time and energy, tip to tip, release under torque, pulled-off knob); ball-lock retention still to add
 - [ ] H4–H6: rev A board, mock-up v2, rev B Ø 32 mm boards in the knob
 - [ ] H7–H8: metal prototype, attack tests, encapsulated actuator
 - [ ] Mechanical override for a dead battery or hung MCU
@@ -503,7 +503,7 @@ specification itself is not public and was not read.*
 |---|---|---|
 | [`manager/`](manager/README.md) | **web application**: sites, doors, people, cards, locks — offline, multi-tenant | [`manager/VERSION`](manager/VERSION) |
 | [`firmware/`](firmware/) | bench lock firmware (PlatformIO, ESP32-C3) | [`firmware/VERSION`](firmware/VERSION) |
-| [`libopencylinder/`](libopencylinder/README.md) | the lock's card decision as a portable C99 library, for manufacturers | 0.1 |
+| [`libopencylinder/`](libopencylinder/README.md) | the lock's card decision as a portable C99 library | 0.1 |
 | [`conformance/`](conformance/README.md) | language-neutral test vectors for every implementation of the lock decision | `decisions-v1` |
 | [`firmware-zephyr/`](firmware-zephyr/) | production firmware for the nRF54L15 (Zephyr; skeleton) | [`firmware-zephyr/VERSION`](firmware-zephyr/VERSION) |
 | [`spec/`](spec/) | card format — the contract between lock and tools | `format_version` in the spec |

@@ -8,7 +8,32 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
 ## [Unreleased]
 
 ### Added
-- **For lock manufacturers:**
+- hw: **clutch test rig H3** (`hardware/mechanics/clutch-rig/`).
+  - A 2× scale, 3D-printable model of option D1 (b): the clutch in the
+    cylinder body, engaged by pulling a rod through the knob shaft.
+  - Driven by an N20 motor with an M3 lead screw; yoke positions E / R / C / K
+    with Hall sensor slot.
+  - Parametric teeth (count, chamfer, depth); spring preload shims.
+  - Both springs sit on the control rod: the return spring inside a cup behind
+    the dog ring, the engage spring between cup and rod head. They are small
+    standard springs (inner Ø ≥ 5, outer Ø ≤ 15 mm), not large ones around
+    the shaft.
+  - Control rod: an M4 threaded rod from any hardware store (`rod_d`).
+  - All parts are closed solids and print without supports; small parts fit
+    one 220 mm bed.
+  - The model computes the spring force balance and refuses impossible
+    combinations. **Finding:** the planned 1.5–2 mm rod travel leaves no
+    workable spring pair; it needs to be about 3 mm (design plan §3.3).
+  - Fits the common N20 lead-screw motors: M3 or M4 thread (`screw_m`),
+    45 or 55 mm long (34 mm is too short). The motor mount, rod collar and
+    nut pocket adapt.
+  - Build guide with parts list, motor choice and an 8-point measurement
+    protocol. Not printed yet.
+  - Motor finding: an M3 screw moves 0.5 mm per turn. The slow N20 variants
+    would take seconds; the rig needs about 1000 rpm, and the real lock's
+    < 300 ms target needs more than 1200 rpm, a multi-start screw or less
+    travel.
+- **Building blocks for anyone who builds or ports the lock:**
   - `libopencylinder` 0.1: the lock's card decision as a C99 library (no
     heap, no OS, no dependencies). It covers the header checks, door and zone
     entries, time profiles incl. night shifts, POSIX time zones incl. the
@@ -25,7 +50,7 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
   - `SECURITY.md` (private reporting, coordinated disclosure),
     `docs/threat-model.md` (incl. open risks such as relay attacks), and an
     SBOM (CycloneDX) per release tag (`tools/sbom.py`, workflow `sbom`).
-  - README: section "For lock manufacturers".
+  - README: section "Build your own" (reframed from "For lock manufacturers").
 - README rewritten for newcomers.
   - Status up front.
   - "What is OpenCylinder?" in plain words.

@@ -50,8 +50,8 @@ Proxmark3 client, mbedTLS, Python packages — the [SBOM](docs/sbom.md) lists
 them), attacks that need the site's own keys or an administrator's account,
 and physical attacks on the bench hardware (it is a development setup).
 
-## For manufacturers and integrators
+## If you built something on OpenCylinder
 
-If you build a product on OpenCylinder code and need to know about
+If you run or ship something based on OpenCylinder code and need to know about
 vulnerabilities before publication, contact the maintainers through the same
 private channel; we will include you in coordinated disclosure.

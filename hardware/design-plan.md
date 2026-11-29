@@ -108,7 +108,7 @@ carries the slider on a spline on the inside half. This geometry is what makes
 "pull to engage" possible; it costs a few mm in the inside half — check on
 the test rig whether 30/30 still fits or the body starts at 30/35.
 
-- **Engage:** motor pulls the rod (≈ 1.5–2 mm travel). The rod head
+- **Engage:** motor pulls the rod (≈ 3 mm travel — see the note below). The rod head
   compresses an **engage spring** that pushes the slider onto the cam hub. If the teeth
   meet tip-to-tip, the spring waits; the first few degrees of turning the
   knob snap them in. → The motor never has to find a tooth position.
@@ -125,6 +125,17 @@ the test rig whether 30/30 still fits or the body starts at 30/35.
   ≥ 1 mm engagement depth. To be found on the test rig.
 - **Pull-to-engage (D2):** a broken-off rod stub can't be gripped and
   pulled; pushing it only presses against the return direction.
+
+> **Finding from the test-rig model (2026-11-29):** with a rod travel of only
+> ≈ 1.5–2 mm (about the slider's own travel), **no pair of springs** both holds
+> the clutch open at rest and keeps it engaged: the return spring must beat
+> the engage spring's preload at rest, the engage spring must beat the
+> compressed return spring when engaged, and the two conditions contradict
+> each other. The rod must travel clearly more than the slider (model: rod
+> 6 mm vs slider 2.6 mm at 2x scale, i.e. ≈ 3 mm real), with small preloads.
+> The rig ([`mechanics/clutch-rig/`](mechanics/clutch-rig/)) computes this
+> force balance and refuses impossible combinations; real values come from
+> measuring it.
 
 ### 3.4 Knob attachment and anti-pull — snap-in, motor-released (S2)
 
@@ -387,7 +398,7 @@ security, attack resistance) and EN 1303 for the mechanical part.
 |---|---|---|---|
 | H1 | Zephyr M1/M2 on the XIAO nRF54L15 + M5 unit | boards (ordered) | same card decisions as on the ESP32 |
 | H2 | antenna boards: 3–4 coil variants, NanoVNA, matching on the M5 unit / X-NUCLEO-NFC06A1 | gen_coil, ~€30 PCB order | read range with card and fob through 2.5 mm PC |
-| H3 | clutch test rig 2× scale (§3.7), incl. the 4 yoke positions and the ball-lock retention | motor + leadscrew samples | engage < 300 ms, tip-to-tip handled, < 10 µAh per cycle; **decides D1** |
+| H3 | clutch test rig 2× scale (§3.7), incl. the 4 yoke positions and the ball-lock retention — **designed** ([`mechanics/clutch-rig/`](mechanics/clutch-rig/)), ball lock still to add | motor + leadscrew samples | engage < 300 ms, tip-to-tip handled, < 10 µAh per cycle; **decides D1** |
 | H4 | rev A flat board (§6.1) | H1, H2 | M2–M4 firmware runs, sleep current measured |
 | H5 | mock-up v2: Ø 38 two-part knob (carrier + shell), snap-in on a body stub, yoke with 4 positions, D1 variant from H3, real motor | H3 | assembles by hand; snap-in holds; knob turns freely |
 | H6 | rev B Ø 32 mm boards in the mock-up v2 | H4, H5 | reads through the cap in the (metal) shell, clutch works on battery |
@@ -399,6 +410,7 @@ security, attack resistance) and EN 1303 for the mechanical part.
 - **Read range** with a Ø 24 mm coil behind a cap in a metal knob — the
   biggest technical risk (bench: DESFire browns out at bad angles). H2 first.
 - Motor force at 2.0 V and −20 °C (CR2 voltage sag) — H3.
+- Motor **speed**: an M3 lead screw moves 0.5 mm per turn, so ≈ 3 mm travel in < 300 ms needs > 1200 rpm under load — a fast motor, a multi-start screw or less travel (calculation in `mechanics/clutch-rig/README.md`) — H3.
 - Space on the Ø 32 mm board — do a rough placement in KiCad early (H4).
 - RFAL licence vs MIT (production-path §2).
 - Patents: the control-rod clutch is a known pattern (US11655653 family) —

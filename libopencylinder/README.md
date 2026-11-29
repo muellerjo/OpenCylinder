@@ -1,12 +1,11 @@
 # libopencylinder
 
-The OpenCylinder lock logic as a **plain C99 library** — for lock
-manufacturers who want to read OpenCylinder cards in their own electronics.
+The OpenCylinder lock logic as a **plain C99 library** — the base for
+porting the lock to any microcontroller, ours or yours.
 
 - **No dependencies:** no heap, no OS, no stdio, no time_t. Works on any
   32-bit microcontroller; compiles as C and as C++.
-- **MIT licence:** use it in commercial products, closed or open, without
-  asking.
+- **MIT licence:** use it however you like.
 - **Proven equal to the reference:** it passes every vector of the
   [conformance suite](../conformance/README.md), like the OpenCylinder bench
   firmware and the manager do.
@@ -28,8 +27,8 @@ manufacturers who want to read OpenCylinder cards in their own electronics.
 | DESFire session (AES authentication, secure messaging) | ⏳ next — today in the bench firmware | — |
 
 The crypto-based modules will come with a small **platform interface** (random
-numbers, AES, CMAC, SHA-256, ECDSA P-256, key storage), so a vendor plugs in
-its own hardware crypto and secure key storage.
+numbers, AES, CMAC, SHA-256, ECDSA P-256, key storage), so each port plugs in
+its microcontroller's hardware crypto and secure key storage.
 
 ## Use
 
@@ -70,7 +69,7 @@ configure. CI builds it with GCC and Clang, `-Wall -Wextra -Wpedantic
 -Wconversion -Werror`, with address and undefined-behaviour sanitizers, and
 as C++.
 
-## Your responsibilities as an integrator
+## What your firmware must do around it
 
 The library decides on bytes that **your** firmware read from the card. Before
 calling it you must:

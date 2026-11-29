@@ -24,6 +24,11 @@ jobs:
           for p in shell cap spacer; do
             openscad --hardwarnings -o "/tmp/$p.stl" -D "part=\"$p\"" hardware/mechanics/knob-mockup/knob_mockup.scad
           done
+      - name: clutch test rig renders, spring and fit checks pass
+        run: |
+          for p in block motor_mount plate shims; do
+            openscad --hardwarnings -o "/tmp/rig-$p.stl" -D "part=\"$p\"" hardware/mechanics/clutch-rig/clutch_rig.scad
+          done
       - name: coil footprint is reproducible
         run: |
           python3 hardware/antenna/gen_coil.py --out /tmp/coil.kicad_mod

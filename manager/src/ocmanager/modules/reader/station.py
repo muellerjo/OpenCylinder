@@ -32,6 +32,7 @@ from ..people.models import Person
 from ..sites import service as S
 from ..sites.models import Site
 from ...protocol import holder as H
+from ...protocol import inspect as I
 from ..sharing import service as SH
 from . import service as R
 
@@ -191,24 +192,38 @@ def _run(ctx: TenantContext, site: Site, job, steps, sp) -> tuple[bool, list[dic
     return ok, results
 
 
-def _pin_key(card: dict, pin: str) -> str:
-    """The card master key from the holder's PIN and the salt on the card."""
+def _pin_key(card: dict, secret: str) -> str:
+    """The card master key from the holder's PIN (or printed backup code) and the info on the card."""
     info = card.get("pin_info")
     if card.get("protection") != "pin" or info is None:
         raise HTTPException(409, "this card is not protected with a PIN")
-    return H.derive_key(H.check_pin(pin), info.salt, info.params)
+    try:
+        return H.key_from_secret(info, secret)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
 
 
-def _protect(ctx, card: dict, pin: str) -> tuple[bool, list[dict]]:
+def _new_info(pin: str, backup: bool, room: bool = True) -> tuple[H.Info, str, str | None]:
+    """Fresh salt, the card key from the PIN, and (optionally) a new backup code wrapping it."""
     info = H.new_info()
     key = H.derive_key(H.check_pin(pin), info.salt, info.params)
+    code = H.new_backup_code() if backup and room else None
+    return (H.with_backup(info, key, code) if code else info), key, code
+
+
+def _protect(ctx, card: dict, pin: str, backup: bool = True) -> tuple[bool, list[dict], str | None]:
+    info, key, code = _new_info(pin, backup)
     ok, results = R.execute(R.get_reader(ctx), E.pin_protect_steps(key, H.encode_info(info)))
-    ctx.audit("card.pin", f"card {card['uid']}", what="protect", ok=ok)
-    return ok, results
+    ctx.audit("card.pin", f"card {card['uid']}", what="protect", backup_code=bool(code), ok=ok)
+    return ok, results, (code if ok else None)
+
+
+BACKUP_NOTE = (" Write down or print the BACKUP CODE below and give it to the holder — it works instead of the PIN "
+               "and is shown only this once.")
 
 
 def write_user(ctx: TenantContext, site: Site, person: Person, uid: str, replace: bool = False,
-               pin: str = "", pin2: str = "", holder_pin: str = "") -> dict:
+               pin: str = "", pin2: str = "", holder_pin: str = "", backup: bool = True) -> dict:
     """pin/pin2: protect an OPEN card with this new PIN afterwards.
     holder_pin: the PIN of a protected random-UID card — reveals its real UID (GetCardUID)."""
     ctx.require("cards.issue")
@@ -256,28 +271,31 @@ def write_user(ctx: TenantContext, site: Site, person: Person, uid: str, replace
             results += res
     else:
         ok, results = R.execute(reader, E.user_update_steps(site.aid, f0, f1 + bytes(FILE1_SIZE - len(f1)), k0, k1))
-    protected = False
+    protected, code = False, None
     if ok:
         J.mark_written(ctx, site, job, uid, f"station: {plan['mode']}")
         sp.commit()
         msg = f"{person.name}'s card written and verified ({plan['mode']})"
         if pin and card.get("protection") == "open":
-            pok, pres = _protect(ctx, card, pin)
+            pok, pres, code = _protect(ctx, card, pin, backup)
             results += pres
             protected = pok
-            msg += " and protected with the holder's PIN" if pok else \
+            msg += " and protected with the holder's PIN." if pok else \
                 " — but protecting it with the PIN FAILED (the card is still open)"
+            if code:
+                msg += BACKUP_NOTE
     else:
         sp.rollback()
         failed = next((r for r in results if not r["ok"]), {"desc": "?"})
         ctx.audit("card.failed", f"site {site.aid}", kind="user", step=failed["desc"])
         msg = "Writing failed — nothing was changed in the manager"
-    return {"ok": ok and (protected or not pin or card.get("protection") != "open"), "results": results, "message": msg}
+    return {"ok": ok and (protected or not pin or card.get("protection") != "open"), "results": results, "message": msg,
+            "backup_code": code}
 
 
 # ------------------------------------------------------------------ the holder's PIN
 
-def pin_protect(ctx: TenantContext, uid: str, pin: str, pin2: str) -> dict:
+def pin_protect(ctx: TenantContext, uid: str, pin: str, pin2: str, backup: bool = True) -> dict:
     ctx.require("cards.issue")
     card = _fresh_card(ctx, uid)
     if card.get("protection") != "open":
@@ -285,9 +303,9 @@ def pin_protect(ctx: TenantContext, uid: str, pin: str, pin2: str) -> dict:
     H.check_pin(pin)
     if pin != pin2:
         raise HTTPException(400, "the two PINs differ")
-    ok, results = _protect(ctx, card, pin)
-    return {"ok": ok, "results": results, "message": ("Card protected with the holder's PIN — nobody can erase it "
-                                                      "without it" if ok else "Protecting the card failed")}
+    ok, results, code = _protect(ctx, card, pin, backup)
+    msg = "Card protected with the holder's PIN — nobody can erase it without it." if ok else "Protecting the card failed"
+    return {"ok": ok, "results": results, "message": msg + (BACKUP_NOTE if code else ""), "backup_code": code}
 
 
 def pin_remove(ctx: TenantContext, uid: str, pin: str) -> dict:
@@ -298,7 +316,7 @@ def pin_remove(ctx: TenantContext, uid: str, pin: str) -> dict:
     ctx.audit("card.pin", f"card {uid}", what="remove", ok=ok)
     return {"ok": ok, "results": results,
             "message": "PIN removed — the card is open again (its applications stay)" if ok else
-            "Removing the PIN failed — wrong PIN?"}
+            "Removing the PIN failed — wrong PIN or backup code?"}
 
 
 def pin_reset(ctx: TenantContext, uid: str, pin: str) -> dict:
@@ -308,21 +326,29 @@ def pin_reset(ctx: TenantContext, uid: str, pin: str) -> dict:
     ok, results = R.execute(R.get_reader(ctx), E.pin_reset_steps(key))
     ctx.audit("card.pin", f"card {uid}", what="reset", aids=card["aids"], ok=ok)
     return {"ok": ok, "results": results,
-            "message": "Card reset — empty, factory key, no PIN" if ok else "Reset failed — wrong PIN?"}
+            "message": "Card reset — empty, factory key, no PIN" if ok else "Reset failed — wrong PIN or backup code?"}
 
 
-def pin_change(ctx: TenantContext, uid: str, pin: str, new: str, new2: str) -> dict:
+def pin_change(ctx: TenantContext, uid: str, pin: str, new: str, new2: str, backup: bool = True) -> dict:
+    """New PIN (and a new salt). The old backup code stops working; a new one is issued — on cards
+    protected before backup codes existed (32-byte info file) there is no room for one."""
     ctx.require("cards.issue")
     card = _fresh_card(ctx, uid)
     old_key = _pin_key(card, pin)
     H.check_pin(new)
     if new != new2:
         raise HTTPException(400, "the two new PINs differ")
-    info = H.new_info()
-    new_key = H.derive_key(new, info.salt, info.params)
-    ok, results = R.execute(R.get_reader(ctx), E.pin_change_steps(old_key, new_key, H.encode_info(info)))
-    ctx.audit("card.pin", f"card {uid}", what="change", ok=ok)
-    return {"ok": ok, "results": results, "message": "PIN changed" if ok else "Changing the PIN failed — wrong PIN?"}
+    room = card["pin_info"].version >= 2
+    info, new_key, code = _new_info(new, backup, room)
+    data = H.encode_info(info) if room else H.encode_info(info)[:32]
+    ok, results = R.execute(R.get_reader(ctx), E.pin_change_steps(old_key, new_key, data))
+    ctx.audit("card.pin", f"card {uid}", what="change", backup_code=bool(code and ok), ok=ok)
+    msg = "PIN changed." if ok else "Changing the PIN failed — wrong PIN or backup code?"
+    if ok and code:
+        msg += " The old backup code no longer works." + BACKUP_NOTE
+    elif ok and backup and not room:
+        msg += " (This card was protected before backup codes existed — reset and protect it again to get one.)"
+    return {"ok": ok, "results": results, "message": msg, "backup_code": code if ok else None}
 
 
 def pin_random_uid(ctx: TenantContext, uid: str, pin: str, confirm: bool) -> dict:
@@ -384,11 +410,35 @@ def write_admin(ctx: TenantContext, site: Site, uid: str, kind: str, lock: Lock 
                         if ok else "Writing failed — nothing was changed in the manager")}
 
 
+def write_identify(ctx: TenantContext, uid: str, allow_on_user_card: bool = False) -> dict:
+    """An (empty) identify card: tap it on a lock, read it here — the lock's identity, ready to register."""
+    ctx.require("locks.manage")
+    card = _fresh_card(ctx, uid)
+    if not card.get("free_create", True):
+        raise HTTPException(409, "this card is closed by another system — use a card you can write freely")
+    if user_apps(card) and not allow_on_user_card:
+        raise HTTPException(409, "this card is a user card — with an identify application it opens no door. "
+                                 "Tick “put it on this user card anyway”, or use a separate card")
+    ok, results = R.execute(R.get_reader(ctx), E.identify_card_steps(I.IDENTIFY_AID in card["aids"]))
+    ctx.audit("card.identify", f"card {uid}", ok=ok)
+    return {"ok": ok, "results": results,
+            "message": ("Identify card ready — tap it on a lock (any state), then put it back here: the lock's "
+                        "identity appears on the left, ready to register" if ok else "Writing failed")}
+
+
+def register_lock(ctx: TenantContext, site: Site, qr: str, label: str = "") -> dict:
+    """Register the lock an identify card came from (the QR text the lock itself wrote)."""
+    from ..locks import service as L
+    lk = L.register(ctx, site, qr, label)
+    return {"ok": True, "results": [], "message": f"Lock {lk.label or lk.device_id} registered on {site.name} — "
+                                                  "write its commissioning card on the right (Lock card)"}
+
+
 def _own_app_key(ctx: TenantContext, card: dict, aid: str) -> str | None:
     """The master key of one of OUR applications on this card (None = not ours)."""
     from sqlalchemy import select
-    if aid == COMMISSIONING_AID:
-        return "00" * 16                       # commissioning cards keep their initial application key
+    if aid in (COMMISSIONING_AID, I.IDENTIFY_AID):
+        return "00" * 16                       # commissioning / identify cards keep their initial key
     uid = bytes.fromhex(card["uid"])
     for site in ctx.db.scalars(select(Site).where(Site.tenant_id == ctx.tenant.id)):
         keys = None

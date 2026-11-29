@@ -214,6 +214,21 @@ def pin_change_steps(old_key: str, new_key: str, info: bytes) -> list[Step]:
     ]
 
 
+def identify_card_steps(app_exists: bool) -> list[Step]:
+    """Identify card (spec/admin-card.md §5.5): one 64-byte file the LOCK writes its public
+    identity into (plain, free read/write — nothing secret). Never opens a door."""
+    from .inspect import IDENTIFY_AID as aid
+    z = "00" * 16
+    s = [] if app_exists else [
+        Step(f"create identify application {aid}",
+             f"hf mfdes createapp --aid {aid} --ks1 0B --dstalgo aes --numkeys 1 --no-auth"),
+        Step("create file 0 (64 bytes, plain, free read / write)",
+             f"hf mfdes createfile --aid {aid} -n 0 -t aes -k {z} --fid 00 --size 000040 --amode plain "
+             "--rrights free --wrights free --rwrights free --chrights key0"),
+    ]
+    return s + [Step("clear the identity file", f"hf mfdes write --aid {aid} --fid 00 --no-auth -d {'00' * 64}")]
+
+
 def format_step(picc_auth: str = "") -> Step:
     return Step("format card (delete ALL applications)", f"hf mfdes formatpicc{_auth(picc_auth)}")
 

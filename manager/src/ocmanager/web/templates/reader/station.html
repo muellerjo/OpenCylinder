@@ -8,9 +8,9 @@
 <div class="statusbar panel" data-uid="{{ card.seen_uid if present else '' }}" data-read="{{ 'yes' if card is not none else 'no' }}">
   {% if not ready %}
     <span class="badge bad">no reader</span>
-    <span class="small">Install the Proxmark3 client in <code>~/proxmark3</code> (found automatically) or start with <code>OCM_PM3_PATH=…</code>.</span>
+    <span class="small">Install the Proxmark3 client in <code>~/proxmark3</code> (found automatically) or start with <code>OCM_PM3_PATH=…</code> — or, with the manager on a server, start the <a href="/account">encoder agent</a> on your PC.</span>
   {% else %}
-    <span class="badge ok">Proxmark3</span>
+    <span class="badge ok" {% if reader and reader[0] == "agent" %}title="the Proxmark3 at your encoder PC, connected through the encoder agent"{% endif %}>Proxmark3{% if reader and reader[0] == "agent" %} · {{ reader[1] }}{% endif %}</span>
     {% if present %}<span>Card <b class="mono">{{ card.uid if card.uid_known else "with hidden UID" }}</b> <span class="muted small">{{ card.type }}</span>
       {% for a in card.apps %}{{ ac.chip(a) }} {% else %}<span class="badge">empty</span>{% endfor %}</span>
     {% elif card is not none %}<span class="muted">No card on the reader — put one on, it is detected automatically.</span>
@@ -25,6 +25,14 @@
 {% if banner %}
 <div class="banner {{ 'ok' if banner.ok else 'bad' }}">
   <b>{{ "✓" if banner.ok else "✗" }} {{ banner.message }}</b>
+  {% if banner.backup_code %}
+  <div class="backup-code" id="backup-code">
+    <div class="muted small">OpenCylinder card · backup code instead of the PIN{% if card and card.present %} · card {{ card.uid }}{% endif %}</div>
+    <div class="code mono">{{ banner.backup_code }}</div>
+    <div class="small">Keep it with your papers, not with the card. Anyone with this code can reset the card (never read or open doors). It is <b>shown only now</b>.</div>
+    <button type="button" class="secondary" data-print="#backup-code">Print</button>
+  </div>
+  {% endif %}
   <details><summary>{{ banner.results|length }} steps</summary><ol class="steps small">
     {% for r in banner.results %}<li class="{{ 'step-ok' if r.ok else 'step-bad' }}">{{ "✓" if r.ok else "✗" }} {{ r.desc }}{% if not r.ok %}<pre>{{ r.out }}</pre>{% endif %}</li>{% endfor %}</ol></details>
 </div>
@@ -81,7 +89,7 @@
         <input type="hidden" name="uid" value="{{ plan.uid }}">
         {% if plan.needs_replace %}<input type="hidden" name="replace" value="1">{% endif %}
         {% if plan.needs_holder_pin %}
-        <div class="row"><div><label>Holder's PIN <span class="muted small">(reveals the hidden UID once)</span></label><input type="password" name="holder_pin" inputmode="numeric" autocomplete="off" required class="w-num"></div></div>
+        <div class="row"><div><label>Holder's PIN or backup code <span class="muted small">(reveals the hidden UID once)</span></label><input type="password" name="holder_pin" autocomplete="off" required class="w-code"></div></div>
         {% endif %}
         {% if plan.offer_pin %}
         <div class="pinchoice">
@@ -90,6 +98,7 @@
           <div class="row pinfields">
             <div><label>PIN (min. 6 digits)</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" minlength="6" pattern="[0-9]{6,}" class="w-num"></div>
             <div><label>repeat</label><input type="password" name="pin2" inputmode="numeric" autocomplete="off" minlength="6" class="w-num"></div>
+            <label class="opt small" title="A random 20-character code that works instead of the PIN — shown once, to print or write down"><input type="checkbox" name="backup" value="1" checked> also create a backup code</label>
           </div>
           <label class="opt"><input type="radio" name="protect" value="open" {% if not plan.suggest_pin %}checked{% endif %}> <b>Leave the card open</b>
             <span class="muted small">— no PIN; anyone with a reader can erase the card</span></label>
@@ -155,6 +164,18 @@
     </div>
     {% endif %}
 
+    {% if ctx.can("locks.manage") %}
+    <div class="panel">
+      <h3 class="mt0">Identify card <span class="muted small">which lock is this?</span></h3>
+      <p class="small">Tap it on any lock — blank or commissioned — and the lock writes its device ID and public key onto it. Put it back here to read it and register the lock with one click. No engraving or serial cable needed. It never opens a door.</p>
+      <form hx-post="{{ base }}/write-identify" hx-target="#station" data-busy="Preparing the identify card — keep the card on the reader">
+        <input type="hidden" name="uid" value="{{ card.uid }}">
+        {% if admin_warnings %}<label class="checks small"><input type="checkbox" name="on_user_card" value="1" data-enables="#write-identify"> put it on this user card anyway</label>{% endif %}
+        <p><button id="write-identify" class="secondary" {% if admin_warnings %}disabled title="tick “put it on this user card anyway” first"{% endif %}>{{ "Clear identify card" if "4F4349" in card.aids else "Prepare identify card" }}</button></p>
+      </form>
+    </div>
+    {% endif %}
+
     {% if ctx.can("cards.issue") %}
     <details class="panel">
       <summary>Card tools</summary>
@@ -173,6 +194,7 @@
         <input type="hidden" name="uid" value="{{ card.uid }}">
         <div><label>New PIN (6+ digits)</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required minlength="6" class="w-num"></div>
         <div><label>repeat</label><input type="password" name="pin2" inputmode="numeric" autocomplete="off" required minlength="6" class="w-num"></div>
+        <label class="opt small" title="A random 20-character code that works instead of the PIN — shown once, to print or write down"><input type="checkbox" name="backup" value="1" checked> also create a backup code</label>
         <button class="secondary">🔒 Protect this card with a PIN</button>
       </form>
       {% if not card.random_uid %}
@@ -183,21 +205,22 @@
       <h4>With the holder's PIN</h4>
       <form hx-post="{{ base }}/pin/change" hx-target="#station" data-busy="Changing the PIN — keep the card on the reader" class="row">
         <input type="hidden" name="uid" value="{{ card.uid }}">
-        <div><label>PIN</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required class="w-num"></div>
+        <div><label>PIN or backup code</label><input type="password" name="pin" autocomplete="off" required class="w-code"></div>
         <div><label>new PIN</label><input type="password" name="new" inputmode="numeric" autocomplete="off" required minlength="6" class="w-num"></div>
         <div><label>repeat</label><input type="password" name="new2" inputmode="numeric" autocomplete="off" required minlength="6" class="w-num"></div>
+        <label class="opt small" title="A random 20-character code that works instead of the PIN — shown once, to print or write down"><input type="checkbox" name="backup" value="1" checked> new backup code</label>
         <button class="secondary">Change PIN</button>
       </form>
       <form hx-post="{{ base }}/pin/remove" hx-target="#station" data-busy="Removing the PIN — keep the card on the reader" class="row"
             data-confirm="Remove the PIN? The card becomes open — anyone with a reader could then erase it. Its applications stay.">
         <input type="hidden" name="uid" value="{{ card.uid }}">
-        <div><label>PIN</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required class="w-num"></div>
+        <div><label>PIN or backup code</label><input type="password" name="pin" autocomplete="off" required class="w-code"></div>
         <button class="secondary">Remove PIN (card becomes open)</button>
       </form>
       <form hx-post="{{ base }}/pin/reset" hx-target="#station" data-busy="Resetting the card — keep it on the reader" class="row"
             data-confirm="RESET the card? ALL applications are deleted (also other organisations') and the PIN is removed.">
         <input type="hidden" name="uid" value="{{ card.uid }}">
-        <div><label>PIN</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required class="w-num"></div>
+        <div><label>PIN or backup code</label><input type="password" name="pin" autocomplete="off" required class="w-code"></div>
         <button class="danger">Reset card (empty, factory state)</button>
       </form>
       {% if not card.random_uid %}
@@ -206,7 +229,7 @@
       <form hx-post="{{ base }}/pin/random-uid" hx-target="#station" data-busy="Switching on random UID — keep the card on the reader" class="row"
             data-confirm="Switch on random UID? This can NEVER be undone on this card.">
         <input type="hidden" name="uid" value="{{ card.uid }}">
-        <div><label>PIN</label><input type="password" name="pin" inputmode="numeric" autocomplete="off" required class="w-num"></div>
+        <div><label>PIN or backup code</label><input type="password" name="pin" autocomplete="off" required class="w-code"></div>
         <label class="opt small"><input type="checkbox" name="confirm" value="1" required> I understand this cannot be undone</label>
         <button class="secondary">🎲 Switch on random UID</button>
       </form>

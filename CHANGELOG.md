@@ -8,6 +8,51 @@ prefixed with the component: `fw`, `fwz`, `tools`, `hw`, `manager`, `spec`, `doc
 ## [Unreleased]
 
 ### Added
+- manager: **backup code** for PIN cards (optional, ticked by default). It is a
+  random 20-character code (100 bits, `XXXXX-XXXXX-XXXXX-XXXXX`), shown once
+  with a print button.
+  - It works everywhere instead of the PIN.
+  - The info application (version 2, 64 bytes) stores the card key wrapped
+    with it (AES key wrap, Argon2id KEK). The PIN itself is never stored.
+  - A PIN change issues a new code. Version-1 cards keep working.
+- manager: **random UID verified on a real DESFire EV3** (2026-11-29). The card
+  answers with `08 …` random IDs; the manager finds the real UID through key 2
+  of its own application and decodes the card completely.
+  - Presence detection treats it as one card.
+  - The privacy section now also shows on open cards, explaining why it needs
+    a PIN: with the public factory key anyone could still read the real UID.
+- manager: **encoder agent** for server installations.
+  `python3 manager/agent.py --server URL --token ocm_…` (or `ocm agent`) lends
+  the desk's Proxmark3 to that operator's card station.
+  - It uses an outbound long poll (`/api/v1/agent/next`, `/result/{id}`) and
+    runs only reader commands.
+  - The agent's requests are read-only, so they never wait on the station's
+    database lock.
+  - The account page shows the ready-made command and the connection state.
+  - Verified with the real card through the agent (3.5 s).
+- manager: **database migrations** (Alembic).
+  - Runs automatically on start: an empty database is stamped at head; an
+    installation from before migrations is stamped with the baseline and then
+    upgraded.
+  - New tables are still simply created.
+  - `ocm db status|upgrade|revision`; autogenerate never drops unknown tables.
+  - `app.py` installs changed requirements once into `manager/.venv`.
+  - Tested on a copy of a real pre-migration database.
+- manager: **backup and restore**. The database goes into a .zip with a manifest
+  (a consistent SQLite snapshot of the running manager); the key file is kept
+  separately.
+  - Platform page "Backup"; the key download needs the password; both are
+    audited.
+  - `ocm backup --out DIR --key-out DIR`, `ocm restore ZIP --key FILE [--check]`.
+  - The restore checks the key fingerprint and that the key opens the site
+    secrets, then moves the current data aside (never deletes it).
+- manager: **identify card** in the card station.
+  - "Prepare identify card" (free create, a free-write 64-byte file).
+  - Tap it on any lock, read it, and click "Register this lock" (site and
+    name).
+  - A user card that also carries 4F4349 is flagged as "opens NO door".
+- manager: the startup message shows the real data directory (it always
+  printed the default, also with `OCM_DATA_DIR`).
 - manager: **shared cards, owned by their holder** — several independent
   organisations on one DESFire card, with no grants and no issuer in the middle.
   - Every organisation adds its site to any card by itself (free create, key

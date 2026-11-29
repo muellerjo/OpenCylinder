@@ -198,9 +198,11 @@ class FakeDesfire:
             app["files"][fid] = bytearray(int(arg(c, "size"), 16))
             if "--rrights free" in c:
                 app["free"].add(fid)
+            if "--wrights free" in c:
+                app.setdefault("freew", set()).add(fid)
             return "[+] File created"
         if c.startswith("hf mfdes write"):
-            if keyno != 0:
+            if keyno != 0 and not ("--no-auth" in c and fid in app.get("freew", set())):
                 return "[!] Write data file error: denied"
             data = bytes.fromhex(arg(c, "d") or re.search(r"-d (\w+)", c).group(1))
             f = app["files"][fid]

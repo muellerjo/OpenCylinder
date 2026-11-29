@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% import "macros.html" as m with context %}
+{% block content %}
+<h1>Backup</h1>
+<p class="muted">A backup is <b>two files</b>, kept in <b>two different places</b>: the database and the key that unlocks the site keys in it. Either one alone is useless — to a thief, and to you.</p>
+
+<div class="grid2">
+<div class="panel">
+  <h2 class="mt0">1 · Database</h2>
+  {% if sqlite %}
+  <p>People, cards, locks, sites — and the site keys, <b>sealed</b> with the key below. Make one after every larger change, and regularly.</p>
+  <p><a class="btn" hx-boost="false" href="/platform/backup/database.zip">Download database backup (.zip)</a></p>
+  <p class="muted small">A consistent snapshot of the running manager · schema revision <span class="mono">{{ revision or "—" }}</span> · needs key <span class="mono">{{ fingerprint }}</span></p>
+  {% else %}
+  <p>This installation uses PostgreSQL: back it up with <span class="mono">pg_dump</span> — and keep the key below all the same.</p>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <h2 class="mt0">2 · Key <span class="badge warn">keep separately</span></h2>
+  <p>Fingerprint <b class="mono">{{ fingerprint }}</b>. You need this file <b>once</b> (it never changes) — put it on a USB stick in a safe, a password manager, or on paper. <b>Without it no backup can be restored</b>; with it and a database backup, anyone gets your site keys.</p>
+  {% if key_from_file %}
+  <form method="post" action="/platform/backup/key" hx-boost="false" class="row">{{ m.csrf_field() }}
+    <div><label>Your password</label><input type="password" name="password" required autocomplete="current-password"></div>
+    <button class="secondary">Download key file</button>
+  </form>
+  {% else %}
+  <p class="muted small">This installation takes its key from <span class="mono">OCM_MASTER_KEY</span> — keep that value safe where you set it.</p>
+  {% endif %}
+</div>
+</div>
+
+<div class="panel">
+  <h2 class="mt0">Restore</h2>
+  <p>Stop the manager, then on its computer:</p>
+<pre>manager/.venv/bin/ocm restore ocm-backup-….zip --key ocm-key-{{ fingerprint }}.key --check   # only check
+manager/.venv/bin/ocm restore ocm-backup-….zip --key ocm-key-{{ fingerprint }}.key           # restore</pre>
+  <p class="small">The restore first checks that backup and key belong together and that the key really opens the site keys. The current data is <b>moved aside</b> to <span class="mono">{{ data_dir }}/before-restore-…</span>, never deleted. Then start the manager again — an older backup is brought to the current schema automatically.</p>
+  <p class="muted small">Without the GUI: <span class="mono">ocm backup --out /backups --key-out /media/usb-stick</span>.</p>
+</div>
+{% endblock %}

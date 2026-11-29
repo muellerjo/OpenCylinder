@@ -189,21 +189,30 @@ The salt is stored on the card, in the **OpenCylinder info application**:
 |---|---|
 | AID | `4F434F` ("OCO") |
 | Keys | 1 AES key = the card master key (so nobody can replace the salt without the PIN) |
-| File 0 | 32 bytes, plain, **free read**, write with key 0 |
+| File 0 | 64 bytes (version 1: 32), plain, **free read**, write with key 0 |
 
 File 0 layout (little endian):
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 2 | magic `"OC"` |
-| 2 | 1 | version = 1 |
+| 2 | 1 | version = 2 (1: no backup code, 32-byte file) |
 | 3 | 1 | mode: 1 = PIN |
 | 4 | 1 | KDF: 1 = Argon2id |
 | 5 | 1 | time cost t |
 | 6 | 1 | log2(memory in KiB) |
 | 7 | 1 | parallelism p |
 | 8 | 16 | salt (random) |
-| 24 | 8 | reserved, 0 |
+| 24 | 1 | flags: bit 0 = backup code present |
+| 25 | 7 | reserved, 0 |
+| 32 | 24 | card key, AES key wrap (RFC 3394) with `Argon2id(code, "OpenCylinder backup code v1" ‖ salt)` (same t, m, p), or 0 |
+| 56 | 8 | reserved, 0 |
+
+**Backup code (optional):** 20 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`
+(100 bits), printed as `XXXXX-XXXXX-XXXXX-XXXXX` and shown once. It works
+wherever the PIN is asked. The wrapped key is public, so only a high-entropy
+code may wrap it. The PIN itself is never wrapped, since 6 digits could be
+guessed offline. A PIN change issues a new code; the old one stops working.
 
 Protecting a card:
 1. Create the info application and file 0.

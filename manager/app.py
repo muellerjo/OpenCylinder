@@ -22,6 +22,29 @@ except ImportError:
     sys.exit("missing packages — run once:\n"
              f"  python3 -m venv {HERE}/.venv && {HERE}/.venv/bin/pip install -r {HERE}/requirements.txt")
 
+
+def _requirements_current():
+    """After an update (git pull) requirements.txt may list a new package: install it once,
+    so `python manager/app.py` stays the whole installation. Only inside manager/.venv."""
+    import hashlib
+    import subprocess
+    venv = (HERE / ".venv").resolve()
+    if Path(sys.prefix).resolve() != venv:
+        return
+    req = HERE / "requirements.txt"
+    stamp = venv / ".requirements.sha256"
+    want = hashlib.sha256(req.read_bytes()).hexdigest()
+    if stamp.exists() and stamp.read_text().strip() == want:
+        return
+    print("requirements changed — installing them into manager/.venv (once) …", flush=True)
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(req)])
+    if r.returncode != 0:
+        sys.exit(f"could not install the requirements — run:\n  {sys.executable} -m pip install -r {req}")
+    stamp.write_text(want)
+
+
+_requirements_current()
+
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
@@ -59,5 +82,6 @@ if __name__ == "__main__":
             db.commit()
         print(f"password of {op.username} changed — start again: python3 manager/app.py")
         sys.exit(0)
-    print(f"OpenCylinder Manager on http://{a.host}:{a.port}  (data: {HERE / 'data'})")
+    from ocmanager.config import get_settings
+    print(f"OpenCylinder Manager on http://{a.host}:{a.port}  (data: {get_settings().data_dir.resolve()})")
     uvicorn.run("ocmanager.app:create_app", factory=True, host=a.host, port=a.port)

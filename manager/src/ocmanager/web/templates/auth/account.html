@@ -31,4 +31,16 @@
     <button>Create token</button>
   </form>
 </div>
+<div class="panel" id="agent">
+  <h2 class="mt0">Encoder agent {% if agent %}<span class="badge ok">connected · {{ agent }}</span>{% else %}<span class="badge">not connected</span>{% endif %}</h2>
+  <p class="small">When the manager runs on a <b>server</b> and the Proxmark3 sits at your desk: start the agent on your PC once. Your card station then reads and writes with that Proxmark3. The PC only connects out to the server — no open port needed.</p>
+  <ol class="small howto">
+    <li>Create a token above (name e.g. "encoder PC").</li>
+    <li>On the PC with the Proxmark3 (this repository, Proxmark3 client in <code>~/proxmark3</code>):
+<pre id="agent-cmd">python3 manager/agent.py --server {{ server }} --token {{ new_token or "ocm_…" }}</pre>
+      <button type="button" class="secondary" data-copy="#agent-cmd">Copy</button></li>
+    <li>Open the card station — it shows "Proxmark3 · <i>your PC's name</i>".</li>
+  </ol>
+  <p class="muted small">The agent runs only reader commands (<code>hf 14a info</code>, <code>hf mfdes …</code>) and refuses anything else. Revoke the token to disconnect it for good.</p>
+</div>
 {% endblock %}

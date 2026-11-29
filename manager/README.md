@@ -60,7 +60,7 @@ The **start page** (click the OpenCylinder logo) shows what needs doing next.
 1. **Describe the building.** Add doors and zones (a zone groups doors, e.g. "Ward 1"), plus time profiles such as "Day shift 06–20".
 2. **Add people.** Give each person roles (templates like "Nurse, ward 1") and individual extras. The **access matrix** shows at once who opens which door at any time, using the lock's own decision logic.
 3. **Write cards in the card station.** Put a card on the Proxmark3; the station detects it and shows what it holds, one line per fact. On the right, everyone who can get a card is listed, with who needs one first; type to filter. Pick a person, check what will happen, and click **Write**. The card is written, read back and shown as "written and verified" in about 4 seconds. Maintenance and lock cards work the same way. The Proxmark3 client in `~/proxmark3` is found automatically.
-4. **Commission locks.** Register a lock by its QR text. On its page, click **Commissioning card**: the station opens with the lock and door already selected. Tap the card on the lock, then click "confirm".
+4. **Commission locks.** Find out which lock is which with an **identify card**: prepare it in the card station, tap it on the lock (blank or commissioned), put it back on the reader, and click **Register this lock** — no engraving or serial cable needed. (The QR text from the engraving works too.) On the lock's page, click **Commissioning card**: the station opens with the lock and door already selected. Tap the card on the lock, then click "confirm".
 5. **Keep locks up to date.** A lost card goes on the blacklist. Profile or time-zone changes travel with a signed **maintenance card** that you tap on the locks.
 
 **How the card station keeps writing safe and fast:**
@@ -136,6 +136,13 @@ to suggest"):
 
 ![Writing a card: the holder chooses PIN or open](docs/screenshots/15-station-pin.png)
 
+**Backup code** (optional, ticked by default): when a card is protected, the
+station also shows a random 20-character code (`XXXXX-XXXXX-XXXXX-XXXXX`) **once**,
+to print or write down. It works everywhere instead of the PIN, so a forgotten
+PIN is no longer the end. The card stores the card key wrapped with the code
+(the code has 100 bits, so the public blob is safe; the PIN itself is never
+stored anywhere). Changing the PIN issues a new code.
+
 **Card tools** (card station) for the holder, with the PIN: change the PIN,
 remove it (the card becomes open, its applications stay), reset the card (empty
 factory card), switch on **random UID**. For any card: remove your own
@@ -146,13 +153,15 @@ The chip panel shows the protection: **🔒 holder's PIN**, **open**, or
 **🔒 closed** (another system holds the card master key and forbids free create:
 nothing can be added).
 
-**Random UID** (optional, irreversible, needs the PIN): the card answers every
+**Random UID** (optional, irreversible, needs the PIN or the backup code): the card answers every
 reader with a new random 4-byte ID. Your sites still find the real UID through
 key 2 of their own application (`GetCardUID`), and so does the lock firmware. An
 organisation that isn't on the card yet needs the holder's PIN once to add its
-site. Admin and lock cards need a card with a fixed UID. *Tested on the simulated
-card only: switching it on is permanent, so it has not been tried on the bench
-card.*
+site. Admin and lock cards need a card with a fixed UID. Why only with a PIN:
+on an open card anyone could still read the real UID with the public factory
+key, so random UID would hide nothing. **Verified on the real EV3 (2026-11-29):**
+the card answers with `08 …` random IDs, and the manager finds the real UID
+through key 2 of the hospital application and decodes the card completely.
 
 **Why not DAM?** DESFire's *Delegated Application Management* would make one
 organisation the card issuer that grants everybody else a slot. That issuer
@@ -193,6 +202,44 @@ export OCM_DATA_DIR=./data                       # database + key files (git-ign
 If you import without `--dev-pem`, the manager generates fresh random keys. Do that for a real site.
 
 To let the manager write cards itself, attach a Proxmark3 and set `OCM_PM3_PATH=~/proxmark3/pm3` (optional: `OCM_PM3_PORT=/dev/ttyACM1`). Card jobs then get a "write" button. Without it, the manager shows the Proxmark commands to copy.
+
+## Backup and restore
+
+Platform admins: **Backup** in the sidebar. A backup is **two files, kept in two
+different places**:
+
+| | What | Where to keep it |
+|---|---|---|
+| `ocm-backup-<time>.zip` | the database (a consistent snapshot of the running manager) | NAS, backup drive — make one regularly |
+| `ocm-key-<fingerprint>.key` | the key that unlocks the site keys in the database | once, separately: USB stick in a safe, password manager, paper. Download needs your password. |
+
+Either file alone is useless — to a thief, and to you. From the command line:
+
+```bash
+manager/.venv/bin/ocm backup --out /backups --key-out /media/usb-stick
+# restore (manager stopped): checks first that backup and key fit and that the
+# key really opens the site keys; the current data is moved aside, not deleted
+manager/.venv/bin/ocm restore ocm-backup-….zip --key ocm-key-….key --check
+manager/.venv/bin/ocm restore ocm-backup-….zip --key ocm-key-….key
+```
+
+PostgreSQL installations use `pg_dump` for the database and keep the key the same way.
+
+![Backup page](docs/screenshots/16-backup.png)
+
+## Database migrations
+
+Updating is `git pull` and starting the manager again: changed requirements are
+installed once into `manager/.venv` by `app.py`, and the database is brought to
+the current schema (Alembic) on start. An installation from before migrations
+is stamped once with the baseline; nothing is changed.
+
+- A **new table** (also in a feature module) needs nothing — it is created.
+- A **change to an existing table** needs a revision in
+  `src/ocmanager/migrations/versions/`. `ocm db revision "what changes"`
+  autogenerates one against your database (it never drops tables it doesn't
+  know). Review it, test it on a copy, commit it.
+- `ocm db status` shows the revision.
 
 ## Architecture
 
@@ -288,8 +335,18 @@ OCM_MODE=server OCM_DATA_DIR=/var/lib/ocmanager OCM_DATABASE_URL=postgresql+psyc
 ```
 
 - Postgres needs `pip install -e '.[postgres]'`. SQLite works for small installations.
-- On a server there is no Proxmark attached. Card jobs are prepared in the browser, and an encoder PC fetches the plan through the API: `POST …/cards/{job}/plan {uid}`, then `POST …/cards/{job}/written`.
-- A small encoder agent for that last step is a planned next step.
+- **Encoder agent:** the server has no Proxmark3, so the one on your desk lends itself to the server. On the encoder PC (this repository plus the Proxmark3 client):
+
+  ```bash
+  python3 manager/agent.py --server https://manager.example.org --token ocm_…
+  ```
+
+  The token is an API token of **your** account (Account → API tokens; the account page shows the ready-made command and whether the agent is connected). Your card station then works exactly as locally and shows "Proxmark3 · *PC name*".
+  - The PC only connects out (long poll over HTTPS): no open port, works behind NAT.
+  - It runs only reader commands (`hf 14a info`, `hf mfdes …`) and refuses anything else.
+  - Each operator's station uses that operator's agent.
+  - Verified on the bench (2026-11-29): the real card read through the agent in 3.5 s.
+- Without an agent, card jobs can still be fetched through the API: `POST …/cards/{job}/plan {uid}`, then `POST …/cards/{job}/written`.
 
 ## Settings (environment, prefix `OCM_`)
 
@@ -311,12 +368,7 @@ OCM_MODE=server OCM_DATA_DIR=/var/lib/ocmanager OCM_DATABASE_URL=postgresql+psyc
 
 ## Next steps
 
-- Alembic migrations.
-- Encoder agent for server mode.
-- Identify-card read-out (QR without engraving).
-- Remove a single junk application with the holder's PIN (today: full reset).
-- Random UID verified on a real (spare) card.
 - Lock event-log import, once it can be read from admin cards.
 - Time-profile and TZ changes per lock.
 - OIDC login for larger organisations.
-- Backup/restore command (database plus KEK, stored separately).
+- Scheduled backups (today: on demand, GUI or `ocm backup` from cron).

@@ -195,3 +195,58 @@ def test_privacy_section_is_visible_on_open_cards_too(admin, hospital, card):
     html = station(admin, "hospital", "read")
     assert "Privacy: hide the card" in html and "Protect the card with a PIN first" in html
     assert "Switch on random UID</button>" not in html
+
+
+def _code(html):
+    m = re.search(r'<div class="code mono">([A-Z0-9-]{23})</div>', html)
+    return m.group(1) if m else None
+
+
+def test_backup_code_works_instead_of_the_pin(admin, hospital, card):
+    s = sara(admin, "hospital", hospital)
+    html = station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID,
+                   protect="pin", pin=PIN, pin2=PIN, backup="1")
+    code = _code(html)
+    assert code and "shown only" in html and 'data-print="#backup-code"' in html
+    # the code is not stored by the manager and not shown again
+    assert code not in station(admin, "hospital", "read")
+    # a wrong code is refused (and is not mistaken for a PIN)
+    wrong = "-".join(["ABCDE"] * 4)
+    assert "wrong backup code" in station(admin, "hospital", "pin/reset", uid=UID, pin=wrong)
+    assert card.apps
+    # PIN change: a NEW code; the old one stops working, the new one works (lower case, no dashes too)
+    html = station(admin, "hospital", "pin/change", uid=UID, pin=code, new="111222", new2="111222", backup="1")
+    new_code = _code(html)
+    assert "PIN changed" in html and new_code and new_code != code
+    assert "wrong backup code" in station(admin, "hospital", "pin/reset", uid=UID, pin=code)
+    assert "Card reset — empty" in station(admin, "hospital", "pin/reset", uid=UID,
+                                          pin=new_code.replace("-", "").lower())
+    assert not card.apps and not card.locked
+
+
+def test_pin_without_backup_code_and_old_cards(admin, hospital, card):
+    from ocmanager.protocol import holder as H
+    s = sara(admin, "hospital", hospital)
+    html = station(admin, "hospital", "write-user", site=hospital, person=s["id"], uid=UID,
+                   protect="pin", pin=PIN, pin2=PIN)                          # box not ticked
+    assert _code(html) is None
+    assert "this card has no backup code" in station(admin, "hospital", "pin/reset", uid=UID,
+                                                     pin="-".join(["ABCDE"] * 4))
+    # a card protected before backup codes existed: 32-byte version-1 info file
+    info = H.new_info()
+    v1 = bytearray(H.encode_info(info)[:32]); v1[2] = 1; v1[24:] = bytes(8)
+    assert H.parse_info(bytes(v1)) == H.Info(info.mode, info.salt, info.params, None, 1)
+    card.apps["4F434F"]["files"][0] = bytearray(v1)
+    key = H.derive_key(PIN, info.salt, info.params)
+    card.apps["4F434F"]["keys"][0] = key
+    card.picc = ("aes", key)
+    html = station(admin, "hospital", "pin/change", uid=UID, pin=PIN, new="111222", new2="111222", backup="1")
+    assert "PIN changed" in html and "before backup codes existed" in html and _code(html) is None
+    assert "Card reset — empty" in station(admin, "hospital", "pin/reset", uid=UID, pin="111222")
+
+
+def test_backup_code_format():
+    from ocmanager.protocol import holder as H
+    c = H.new_backup_code()
+    assert re.fullmatch(r"[A-Z2-9]{5}(-[A-Z2-9]{5}){3}", c) and not set(c) & set("01OI")
+    assert H.looks_like_code(c) and not H.looks_like_code("482915") and not H.looks_like_code("1" * 20)

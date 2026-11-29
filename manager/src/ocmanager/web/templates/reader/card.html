@@ -105,7 +105,16 @@
       <dt>Firmware</dt><dd>{{ i.firmware }}</dd>
       <dt>QR text</dt><dd><code id="qr-{{ loop.index }}">{{ i.qr }}</code> <button type="button" class="secondary" data-copy="#qr-{{ loop.index }}">Copy</button></dd>
     </dl>
-    {% if not a.lock %}<p class="muted small">Not in your registry — register it on a site's Locks page with this QR text.</p>{% endif %}
+    {% if not a.lock %}
+      {% if ctx.can("locks.manage") and sites %}
+      <form hx-post="/t/{{ tenant.slug }}/reader/register-lock" hx-target="#station" class="row" data-busy="Registering the lock …">
+        <input type="hidden" name="qr" value="{{ i.qr }}">
+        <div><label>Register on site</label><select name="site">{% for s in sites %}<option value="{{ s.id }}" {% if a.site and a.site.id == s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
+        <div class="grow"><label>Name</label><input name="label" placeholder="e.g. Ward 1 — medication room"></div>
+        <button>Register this lock</button>
+      </form>
+      {% else %}<p class="muted small">Not in your registry — register it on a site's Locks page with this QR text.</p>{% endif %}
+    {% endif %}
     {% endif %}
 
   {% elif a.kind == "info" %}

@@ -52,7 +52,7 @@ The chip's own rules do the work (DESFire *free create*, card key settings
 | Remove a site's application | only that site (with its own key) | only that site (with its own key) |
 | Erase the whole card | **anyone with a reader** | only with the **holder's PIN**, at any manager |
 | Change / remove the PIN, random UID | — | only with the holder's PIN |
-| Forgotten PIN | — | the card keeps working everywhere; it can only never be erased |
+| Forgotten PIN | — | the printed backup code works instead; without it the card keeps working everywhere, it just can never be erased |
 
 - **The PIN is optional.** The holder decides for each card in the card
   station; the organisation only sets what is preselected.
@@ -60,10 +60,13 @@ The chip's own rules do the work (DESFire *free create*, card key settings
   holder's PIN (Argon2id, 64 MiB) with a random salt that lives in a small,
   freely readable info application on the card. So *every* OpenCylinder
   manager can reset the card with the PIN, and none can without it.
+- **Optional backup code:** a printed 20-character code that works instead of
+  the PIN, so a forgotten PIN is not the end of the card.
 - **Optional random UID** (privacy, irreversible): the card answers every
   reader with a new random ID, so it can't be tracked by its UID. OpenCylinder
   locks and managers still find the real UID through their own application;
-  a new organisation needs the holder's PIN once to add its site.
+  a new organisation needs the holder's PIN once to add its site. Verified on
+  a real EV3.
 
 **Verified on a real DESFire EV3** (2026-11-28): a card written with a PIN; a
 stranger could add his own application, but neither delete the hospital's
@@ -143,6 +146,13 @@ account, no internet**.
 - 🏢 **Multi-tenant and auditable.** Several organisations in one
   installation, strictly separated. Roles (owner, admin, operator, auditor),
   an audit log, API tokens. Site keys are sealed and never shown.
+- 🖥️ **Local or on a server.** On a server, the **encoder agent** lends the
+  Proxmark3 on your desk to your card station (no open port on your PC).
+- 💾 **Backup and updates without fear.** Database backup and key file, kept
+  apart; restore checks both first. Schema migrations run by themselves on
+  start.
+- 🔎 **Identify card.** Tap it on any lock, read it in the station, and
+  register the lock with one click.
 
 | Start page | Access matrix |
 |---|---|
@@ -280,9 +290,9 @@ involved, verified on the bench. Details live in the linked documents.
 - [x] **Several independent organisations on one card**, no grants and no issuer: free create, each organisation removes only its own application (verified on a real EV3)
 - [x] **The card belongs to its holder**: optional holder PIN (card master key = Argon2id(PIN, salt), salt in the info application 4F434F); erase, reset and PIN changes only with the PIN, at any manager — verified on a real EV3 (2026-11-28)
 - [x] DAM (Delegated Application Management) built and verified on a real EV3, then **deliberately not used** by the manager — see [Why OpenCylinder does not use DAM](#why-opencylinder-does-not-use-dam)
-- [x] Optional random UID per card (holder's PIN, irreversible); locks and managers find the real UID via key 2 + GetCardUID — manager tested on the simulated card only
-- [ ] Random UID verified on a real card (irreversible — needs a spare card)
-- [ ] Holder removes a single junk application with the PIN (today: full reset)
+- [x] Optional random UID per card (holder's PIN, irreversible); managers find the real UID via key 2 + GetCardUID — verified on a real EV3 (2026-11-29)
+- [x] Optional printed backup code (100 bits) that works instead of the PIN; the card key is stored wrapped with it, the PIN never
+- [ ] Lock opens a random-UID user card (firmware path exists; bench tap pending)
 - [x] Admin cards (draft spec): signed maintenance bundles (ECDSA P-256, monotonic sequence), blacklist add/remove/replace, time sync with rollback rule — [`admin-card.md`](spec/admin-card.md)
 - [x] Commissioning encrypted to one lock (ECIES to the lock's own device key), identify card, reassignment (0x31), decommission (0x40)
 - [ ] Event-log read-out via admin card (privacy rules first)
@@ -332,10 +342,12 @@ involved, verified on the bench. Details live in the linked documents.
   - Detects cards by itself and explains every card: out of date, blacklisted, stale or wrongly signed.
   - Writes person, maintenance and lock cards in one reader session, without erasing other applications.
   - Handles a reused card, a replaced lost card and a wrong card on the reader as explicit choices.
-- [ ] Encoder agent for server installations (encoder PC fetches card plans via the API)
+- [x] Encoder agent for server installations: `python3 manager/agent.py --server … --token …` lends the desk's Proxmark3 to the server's card station (outbound long poll, reader commands only) — verified with the real card (2026-11-29)
 - [x] Shared cards in the GUI: holder PIN (protect, change, remove, reset), random UID, own-application removal
-- [ ] Identify-card read-out in the GUI
-- [ ] Database migrations (Alembic), backup/restore, OIDC login
+- [x] Identify card in the GUI: prepare it, tap it on a lock, read it, "Register this lock" with one click
+- [x] Database migrations (Alembic): automatic on start, `ocm db status|upgrade|revision`; changed requirements install themselves
+- [x] Backup/restore: database (.zip) and key file, kept separately; restore checks that the key opens the site keys and moves old data aside
+- [ ] OIDC login, scheduled backups
 - [ ] Elatec TWN4 as encoder (today: card reading only, [`tools/encoder/`](tools/encoder/))
 
 ### Hardware ([`hardware/`](hardware/))

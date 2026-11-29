@@ -262,3 +262,42 @@ def test_user_card_with_admin_app_opens_nothing(admin, hospital, card):
     station(admin, "remove-app", uid=UID, aid="4F4341")
     u = inspect(admin)["applications"][0]
     assert u["problems"] == [] and 4 in u["opens_now"]
+
+
+QR = "OC1:0000AC276EFB0250:032D77B4DFC66E71339D6775E82021DC80176779D14E3C93AAD0ADA154C166C4E0"
+
+
+def _lock_taps(card, state=0, site_aid="000000", door=0):
+    """What a lock does with an identify card: writes its identity into file 0 (plain)."""
+    _, dev, pub = QR.split(":")
+    rec = (bytes([1, state]) + bytes.fromhex(dev) + bytes.fromhex(pub) + bytes([0, 3, 0])
+           + bytes.fromhex(site_aid)[::-1] + door.to_bytes(2, "little"))
+    card.apps["4F4349"]["files"][0][:len(rec)] = rec
+
+
+def test_identify_card_prepare_read_register(admin, hospital, card):
+    html = station(admin, "read")
+    assert "Prepare identify card" in html
+    html = station(admin, "write-identify", uid=UID)
+    assert "Identify card ready" in html and "4F4349" in card.apps
+    assert "empty — tap it on a lock first" in station(admin, "read")
+    _lock_taps(card)
+    html = station(admin, "read")
+    assert "0000AC276EFB0250" in html and "FACTORY" in html and "Register this lock" in html
+    html = station(admin, "register-lock", site=hospital, qr=QR, label="Bench door")
+    assert "Lock Bench door registered" in html and "Register this lock" not in html
+    locks = admin.get(f"/t/hospital/s/{hospital}/locks").text
+    assert "Bench door" in locks
+    # clear it again, and remove it with its own (initial) key
+    assert "Identify card ready" in station(admin, "write-identify", uid=UID)
+    assert "Application 4F4349 removed" in station(admin, "remove-app", uid=UID, aid="4F4349")
+
+
+def test_identify_app_on_a_user_card_is_flagged(admin, hospital, card):
+    s = person(admin, hospital, "2001")
+    station(admin, "write-user", site=hospital, person=s["id"], uid=UID)
+    assert "user card" in station(admin, "write-identify", uid=UID)          # refused without the tick
+    assert "4F4349" not in card.apps
+    station(admin, "write-identify", uid=UID, on_user_card="1")
+    html = station(admin, "read")
+    assert "opens NO door" in html and "identify application 4F4349" in html

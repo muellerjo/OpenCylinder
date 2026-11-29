@@ -41,7 +41,9 @@ class Database:
         self.sessionmaker = sessionmaker(self.engine, expire_on_commit=False)
 
     def create_all(self):
-        Base.metadata.create_all(self.engine)
+        """Create new tables and migrate existing ones (core/migrate.py)."""
+        from .migrate import upgrade
+        return upgrade(self.engine)
 
     def session(self) -> Iterator[Session]:
         with self.sessionmaker() as s:

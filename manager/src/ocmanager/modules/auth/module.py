@@ -103,7 +103,12 @@ def logout(request: Request):
 def account(request: Request, op: Operator = Depends(current_operator), db: Session = Depends(get_db)):
     tokens = db.scalars(select(ApiToken).where(ApiToken.operator_id == op.id).order_by(ApiToken.id)).all()
     new_token = request.session.pop("new_token", None)
-    return page(request, "auth/account.html", tokens=tokens, new_token=new_token)
+    agent = None
+    if any(m.name == "reader" for m in request.app.state.modules):
+        from ..reader.service import broker
+        agent = broker(request.app).online(op.id)
+    server = str(request.base_url).rstrip("/")
+    return page(request, "auth/account.html", tokens=tokens, new_token=new_token, agent=agent, server=server)
 
 
 @ui.post("/account/password")

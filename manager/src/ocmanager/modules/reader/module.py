@@ -11,8 +11,9 @@
   POST /t/{tenant}/reader/erase           format the card             -> station body
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 
 from ...core.modules import Module, NavItem
@@ -32,8 +33,7 @@ PREFILL = ("site", "person", "lock", "kind", "door")
 
 
 def _ready(ctx) -> bool:
-    st = ctx.request.app.state
-    return bool(st.settings.pm3_path or getattr(st, "card_reader", None))
+    return R.reader_kind(ctx) is not None
 
 
 def _int(v):
@@ -68,10 +68,11 @@ def _render(ctx: TenantContext, *, card=None, error=None, banner=None, plan=None
     from ..sharing import service as SH
     suggest = SH.suggest_pin(ctx)
     tpl = "reader/page.html" if full else "reader/station.html"
+    reader = R.reader_kind(ctx)
     return page(ctx.request, tpl, ctx=ctx, ready=_ready(ctx), card=card, error=error, banner=banner, plan=plan,
                 prefill=prefill, sites=sites, sel_site=sel_site, locks=locks, site_of=site_of, states=LOCK_STATES,
                 admin_warnings=admin_warnings, rows=rows, q="",
-                uid=card["uid"] if card and card.get("present") else "", suggest_pin=suggest)
+                uid=card["uid"] if card and card.get("present") else "", suggest_pin=suggest, reader=reader)
 
 
 def _station(ctx, fn, f: dict):
@@ -140,7 +141,8 @@ def station_write_user(f: dict = Depends(form_body), ctx: TenantContext = Depend
         person = ctx.get(Person, _int(f.get("person")), site)
         pin = f.get("pin", "") if f.get("protect") == "pin" else ""
         return ST.write_user(ctx, site, person, f.get("uid", ""), replace=bool(f.get("replace")),
-                             pin=pin, pin2=f.get("pin2", ""), holder_pin=f.get("holder_pin", ""))
+                             pin=pin, pin2=f.get("pin2", ""), holder_pin=f.get("holder_pin", ""),
+                             backup=f.get("backup") == "1")
     return _station(ctx, go, {"site": f.get("site")})
 
 
@@ -161,6 +163,19 @@ def station_write_admin(f: dict = Depends(form_body), ctx: TenantContext = Depen
     return _station(ctx, go, {k: f.get(k) for k in PREFILL})
 
 
+@ui.post(BASE + "/write-identify")
+def station_write_identify(f: dict = Depends(form_body), ctx: TenantContext = Depends(READ)):
+    return _station(ctx, lambda: ST.write_identify(ctx, f.get("uid", ""), f.get("on_user_card") == "1"), f)
+
+
+@ui.post(BASE + "/register-lock")
+def station_register_lock(f: dict = Depends(form_body), ctx: TenantContext = Depends(READ)):
+    def go():
+        ctx.require("locks.manage")
+        return ST.register_lock(ctx, ctx.site(_int(f.get("site"))), f.get("qr", ""), f.get("label", ""))
+    return _station(ctx, go, {"site": f.get("site")})
+
+
 @ui.post(BASE + "/remove-app")
 def station_remove_app(f: dict = Depends(form_body), ctx: TenantContext = Depends(READ)):
     return _station(ctx, lambda: ST.remove_app(ctx, f.get("uid", ""), f.get("aid", "")), f)
@@ -169,10 +184,11 @@ def station_remove_app(f: dict = Depends(form_body), ctx: TenantContext = Depend
 @ui.post(BASE + "/pin/{action}")
 def station_pin(action: str, f: dict = Depends(form_body), ctx: TenantContext = Depends(READ)):
     uid, pin = f.get("uid", ""), f.get("pin", "")
-    fn = {"protect": lambda: ST.pin_protect(ctx, uid, pin, f.get("pin2", "")),
+    backup = f.get("backup") == "1"
+    fn = {"protect": lambda: ST.pin_protect(ctx, uid, pin, f.get("pin2", ""), backup),
           "remove": lambda: ST.pin_remove(ctx, uid, pin),
           "reset": lambda: ST.pin_reset(ctx, uid, pin),
-          "change": lambda: ST.pin_change(ctx, uid, pin, f.get("new", ""), f.get("new2", "")),
+          "change": lambda: ST.pin_change(ctx, uid, pin, f.get("new", ""), f.get("new2", ""), backup),
           "random-uid": lambda: ST.pin_random_uid(ctx, uid, pin, f.get("confirm") == "1")}.get(action)
     if fn is None:
         return _station(ctx, lambda: (_ for _ in ()).throw(ValueError("unknown action")), {})
@@ -218,6 +234,44 @@ def reader_write_user_api(site_id: int, person_id: int, uid: str, replace: bool 
     r = ST.write_user(ctx, site, ctx.get(Person, person_id, site), uid.upper(), replace)
     return {"ok": r["ok"], "message": r["message"],
             "steps": [{"desc": x["desc"], "ok": x["ok"]} for x in r["results"]]}
+
+
+# ------------------------------------------------------------------ encoder agent (server mode)
+
+def _agent_op(request: Request):
+    """The operator behind the agent's API token — READ-ONLY: while the card station waits for the agent,
+    its own request holds the database's write lock, so the agent's requests must never write."""
+    import hashlib
+    from datetime import datetime, timezone
+
+    from ...core.models import ApiToken
+    from ...core.security import _bearer
+    tok = _bearer(request)
+    if not tok:
+        raise HTTPException(401, "the encoder agent authenticates with an API token")
+    with request.app.state.db.sessionmaker() as db:
+        row = db.scalar(select(ApiToken).where(ApiToken.token_hash == hashlib.sha256(tok.encode()).hexdigest()))
+        now = datetime.now(timezone.utc)
+        if row is None or not row.operator.active or \
+                (row.expires_at and row.expires_at.replace(tzinfo=timezone.utc) < now):
+            raise HTTPException(401, "invalid API token")
+        return row.operator_id
+
+
+@api.get("/agent/next", summary="Encoder agent: wait for the next reader job (long poll)")
+def agent_next(request: Request, name: str = "", op_id: int = Depends(_agent_op)):
+    job = R.broker(request.app).next(op_id, name[:60])
+    return {"id": job.id, "cmds": job.cmds} if job else None
+
+
+class AgentResult(BaseModel):
+    outs: list[str] | None = None
+    error: str | None = None
+
+
+@api.post("/agent/result/{job_id}", summary="Encoder agent: output of a reader job")
+def agent_result(job_id: int, body: AgentResult, request: Request, op_id: int = Depends(_agent_op)):
+    return {"ok": R.broker(request.app).result(op_id, job_id, body.outs, body.error)}
 
 
 MODULE = Module(

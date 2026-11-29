@@ -115,13 +115,43 @@ def execute(reader, steps) -> tuple[bool, list[dict]]:
     return all(r["ok"] for r in results), results
 
 
+_BROKER_LOCK = threading.Lock()
+
+
+def broker(app):
+    """The encoder-agent broker of this manager process (agent.py)."""
+    from .agent import Broker
+    with _BROKER_LOCK:
+        if getattr(app.state, "agent_broker", None) is None:
+            app.state.agent_broker = Broker()
+        return app.state.agent_broker
+
+
+def reader_kind(ctx: TenantContext) -> tuple[str, str] | None:
+    """Which reader the card station of THIS operator uses: ("agent", name) | ("local", path) | None."""
+    app = ctx.request.app
+    if getattr(app.state, "card_reader", None) is not None:
+        return ("local", "test reader")
+    name = broker(app).online(ctx.operator.id)
+    if name:
+        return ("agent", name)
+    if app.state.settings.pm3_path:
+        return ("local", app.state.settings.pm3_path)
+    return None
+
+
 def get_reader(ctx: TenantContext):
     app = ctx.request.app
     if getattr(app.state, "card_reader", None) is not None:      # tests inject a fake reader
         return app.state.card_reader
+    kind = reader_kind(ctx)
+    if kind and kind[0] == "agent":
+        from .agent import RemoteReader
+        return RemoteReader(broker(app), ctx.operator.id, kind[1])
     st = app.state.settings
     if not st.pm3_path:
-        raise HTTPException(400, "no reader configured on this machine (Proxmark3: OCM_PM3_PATH)")
+        raise HTTPException(400, "no reader: no Proxmark3 on this machine and no encoder agent connected for you "
+                                 "(start it on your encoder PC: python3 manager/agent.py --server … --token …)")
     return Pm3Reader(st.pm3_path, st.pm3_port)
 
 
@@ -226,14 +256,13 @@ def inspect(ctx: TenantContext) -> dict:
     for app in apps:
         if app["kind"] != "user" or app.get("site") is None:
             continue
-        blockers = [a for a in aids if a in (app["site"].admin_aid, COMMISSIONING_AID)]
+        blockers = [a for a in aids if a in (app["site"].admin_aid, COMMISSIONING_AID, I.IDENTIFY_AID)]
         if blockers:
             app["blocked_by"] = blockers
             app["opens"] = []
             app["refusal"] = "the card also carries " + " and ".join(blockers)
             app["problems"].insert(0, "opens NO door: the card also carries "
-                                   + " and ".join(f"the {'admin' if b != COMMISSIONING_AID else 'commissioning'} "
-                                                  f"application {b}" for b in blockers)
+                                   + " and ".join(f"the {_BLOCKER.get(b, 'admin')} application {b}" for b in blockers)
                                    + " — locks treat it as an admin card. Remove it to use the card again.")
 
     ctx.audit("card.inspect", f"card {uid_hex or 'random ' + random_id}", aids=aids)
@@ -274,6 +303,9 @@ def _real_uid(ctx, reader, aids, by_user, factory_ok) -> str | None:
 def real_uid_with_key(reader, card_key: str) -> str | None:
     """The real UID with the card master key (from the holder's PIN)."""
     return E.parse_real_uid((list(reader.batch([E.getuid_cmd(f"-n 0 -t aes -k {card_key}")])) + [""])[0])
+
+
+_BLOCKER = {COMMISSIONING_AID: "commissioning", I.IDENTIFY_AID: "identify"}
 
 
 def _clean(out: str) -> str:

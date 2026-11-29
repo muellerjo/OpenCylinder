@@ -124,6 +124,15 @@ ol.steps li { margin-bottom: .6rem; }
 .footnote { margin-top: 1.5rem; }
 .mt0 { margin-top: 0; }
 .w-num { width: 6rem; }
+.w-code { width: 15rem; }
+.backup-code { margin: .8rem 0; padding: .9rem 1rem; border: 2px dashed var(--accent, #2563eb); border-radius: 10px; background: var(--panel, #fff); max-width: 34rem; }
+.backup-code .code { font-size: 1.45rem; font-weight: 700; letter-spacing: .08em; margin: .35rem 0 .5rem; user-select: all; }
+@media print {
+  body.print-one * { visibility: hidden; }
+  body.print-one .print-target, body.print-one .print-target * { visibility: visible; }
+  body.print-one .print-target { position: absolute; left: 0; top: 0; border-color: #000; }
+  body.print-one .print-target button { display: none; }
+}
 .w-time { width: 6.5rem; }
 .htmx-indicator { display: none; }
 .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
@@ -254,3 +263,4 @@ label.card-choice ul { margin: .4rem 0 0 1.4rem; }
 .pinchoice .opt { display: block; margin: .3rem 0; color: var(--ink); }
 .pinfields { margin: .2rem 0 .4rem 1.6rem; }
 details.panel h4 { margin: .8rem 0 .3rem; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }

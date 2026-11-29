@@ -109,6 +109,22 @@
     }
   });
 
+  // <button data-print="#id"> prints only that element (e.g. a backup code)
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-print]");
+    if (!b) return;
+    var el = document.querySelector(b.getAttribute("data-print"));
+    if (!el) return;
+    document.body.classList.add("print-one");
+    el.classList.add("print-target");
+    window.addEventListener("afterprint", function done() {
+      document.body.classList.remove("print-one");
+      el.classList.remove("print-target");
+      window.removeEventListener("afterprint", done);
+    });
+    window.print();
+  });
+
   // <button data-copy="#id"> copies the text of an element
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-copy]");

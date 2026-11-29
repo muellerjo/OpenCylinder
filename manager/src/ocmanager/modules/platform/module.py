@@ -174,9 +174,62 @@ def api_member_set(data: MemberIn, ctx: TenantContext = Depends(requires("member
     return {"username": target.username, "role": data.role}
 
 
+# ------------------------------------------------------------- backup
+
+@ui.get("/platform/backup")
+def backup_page(request: Request, db: Session = Depends(get_db), op=Depends(require_platform_admin)):
+    from ...core import backup as BK
+    from ...core import migrate
+    st = request.app.state.settings
+    key, from_file = BK.kek(st)
+    sqlite = st.db_url.startswith("sqlite:///")
+    return page(request, "platform/backup.html", fingerprint=BK.fingerprint(key), key_from_file=from_file,
+                sqlite=sqlite, data_dir=st.data_dir.resolve(), revision=migrate.current(request.app.state.db.engine))
+
+
+@ui.get("/platform/backup/database.zip")
+def backup_download(request: Request, db: Session = Depends(get_db), op=Depends(require_platform_admin)):
+    import tempfile
+    from pathlib import Path
+
+    from fastapi.responses import Response
+
+    from ...core import backup as BK
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            z = BK.make_backup(request.app.state.settings, Path(tmp))
+            data, name = z.read_bytes(), z.name
+    except BK.BackupError as e:
+        raise HTTPException(400, str(e)) from None
+    record(db, "platform.backup", name, {"bytes": len(data)}, operator=op, request=request)
+    db.commit()
+    return Response(data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@ui.post("/platform/backup/key")
+def backup_key(request: Request, password: str = Form(""), db: Session = Depends(get_db),
+               op=Depends(require_platform_admin)):
+    from fastapi.responses import Response
+
+    from ...core import backup as BK
+    from ...core.security import verify_password
+    if not verify_password(op, password):
+        record(db, "platform.backup_key", "refused", {"reason": "wrong password"}, operator=op, request=request)
+        db.commit()
+        flash(request, "Wrong password — the key file was not downloaded.", "error")
+        return redirect("/platform/backup", request)
+    name, text = BK.key_file_text(request.app.state.settings)
+    record(db, "platform.backup_key", name, operator=op, request=request)
+    db.commit()
+    return Response(text, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 MODULE = Module(
     name="platform", title="Platform & members", api=api, ui=ui,
     nav=[NavItem("Tenants", "/platform/tenants", "platform", None, 10),
          NavItem("Accounts", "/platform/operators", "platform", None, 20),
+         NavItem("Backup", "/platform/backup", "platform", None, 30),
          NavItem("Members", "/t/{tenant}/members", "tenant", "members.manage", 80)],
 )
